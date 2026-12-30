@@ -2,7 +2,7 @@
 
 ## Start with the browser
 
-Pick an [open starter task](https://github.com/Kraksz/AstralSQL/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or describe a problem you can reproduce with the demo data. Check for an existing issue or pull request first. For a substantial change, discuss the approach before implementing it.
+Pick an [open starter task](https://github.com/Kraksz/AstralSQL/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or describe a problem you can reproduce with the demo data. Check the [issue list](https://github.com/users/Kraksz/projects/1/views/3) for linked pull requests. If someone has started the same fix, try their reproduction steps and share what you find on the existing pull request. For a substantial change, discuss the approach before implementing it.
 
 Fork the project on GitHub, then replace `YOUR-USERNAME` with your GitHub login. The browser workspace needs Git, Node.js 24 LTS and npm. SQLite runs locally in the browser.
 
@@ -64,6 +64,10 @@ The protected `main` branch requires the `frontend`, `native (ubuntu-latest)`
 and `native (windows-latest)` checks. Open the **Checks** tab on the pull
 request to see logs. The [development guide](docs/development.md) explains
 how to reproduce the tests locally.
+
+If GitHub shows **Workflows awaiting approval** on a contribution from a fork,
+a maintainer needs to review the changes before the checks can run. You can
+share local test results on the original pull request while you wait.
 
 Use only disposable databases for integration tests. `network_integration` creates
 and drops tables in a database named `astral_test`. Never use a real customer or
