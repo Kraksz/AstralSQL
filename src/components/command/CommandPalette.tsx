@@ -4,8 +4,25 @@ export interface PaletteAction {
   id: string;
   label: string;
   detail?: string;
+  /** Optional searchable SQL from bundled playground examples. */
+  searchText?: string;
   run: () => void;
 }
+function normalizeSearch(text: string) {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+export function matchesPaletteAction(action: PaletteAction, search: string) {
+  const query = normalizeSearch(search);
+  return (
+    normalizeSearch(action.label + " " + (action.detail ?? "")).includes(
+      query,
+    ) ||
+    (action.searchText !== undefined &&
+      normalizeSearch(action.searchText).includes(query))
+  );
+}
+
 export default function CommandPalette({
   actions,
   examplesOnly = false,
@@ -18,11 +35,7 @@ export default function CommandPalette({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
-  const filtered = actions.filter((a) =>
-    (a.label + " " + (a.detail ?? ""))
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
-  );
+  const filtered = actions.filter((a) => matchesPaletteAction(a, search));
   const active = Math.min(selected, filtered.length - 1);
   const title = examplesOnly ? "Playground examples" : "Command palette";
   useEffect(() => {
