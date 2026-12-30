@@ -11,6 +11,8 @@
   <a href="https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8"><strong>Download the browser beta</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="docs/handbook/README.md">Handbook</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Kraksz/AstralSQL/wiki">Wiki</a> &nbsp;·&nbsp;
+  <a href="ROADMAP.md">Roadmap</a> &nbsp;·&nbsp;
   <a href="#run-the-workspace">Build from source</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -125,6 +127,8 @@ npm run release:check
 The [development guide](docs/development.md) covers Rust checks, the website and isolated database tests. The [release guide](docs/github-release.md) covers beta packaging and publication.
 
 ## Contribute
+
+Check the [task board](https://github.com/users/Kraksz/projects/1/views/1) for work in progress. The [issue list](https://github.com/users/Kraksz/projects/1/views/3) shows labels and linked pull requests.
 
 A good first change is a [read-only SQL example](CONTRIBUTING.md#add-a-playground-example) with a result someone else can reproduce. Browser work needs no database server or Rust installation.
 
