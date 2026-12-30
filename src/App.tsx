@@ -690,6 +690,7 @@ export default function App() {
           id: `example-${name}`,
           label: name,
           detail: `Example · ${detail}`,
+          searchText: sql,
           run: () => newTab(sql.trim(), name),
         }))
       : [];
