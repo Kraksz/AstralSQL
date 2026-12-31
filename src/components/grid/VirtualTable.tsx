@@ -178,12 +178,17 @@ export function VirtualTable({
       </div>
       {rows.length === 0 ? (
         <div className="grid-empty" role="status">
-          <strong>{filter ? "No matching rows" : "No rows returned"}</strong>
-          <span>
-            {filter
-              ? "Try a different filter."
-              : "Your statement ran successfully."}
-          </span>
+          {result.rows.length === 0 ? (
+            <>
+              <strong>No rows returned</strong>
+              <span>Your statement ran successfully.</span>
+            </>
+          ) : (
+            <>
+              <strong>No matching rows</strong>
+              <span>Try a different filter.</span>
+            </>
+          )}
         </div>
       ) : (
         <div
