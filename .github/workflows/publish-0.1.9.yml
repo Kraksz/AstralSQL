@@ -1,30 +1,178 @@
-name: Prepare the 0.1.8 installer for upgrade testing
+name: Publish Astral SQL 0.1.9 beta
 on:
   push:
     branches: ['codex/publish-0.1.9']
 permissions:
   contents: read
+env:
+  TARGET: '10a0dbd3ee3bac00f61e527dfe263a55c3b08b64'
+  SOURCE_TREE: '3ad8a29ac1ab2cc4c56fa6f4b193e63eb64a3423'
+  SETUP: 'Astral-SQL-0.1.9-windows-x64-setup.exe'
 jobs:
-  baseline:
-    runs-on: windows-latest
-    timeout-minutes: 35
-    env:
-      CARGO_BUILD_JOBS: 4
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 88b26355d47db1e461b6bcb9ffe08f88ed918fc2
+          sparse-checkout: .github/workflows
+          path: packaging
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          path: source
+          persist-credentials: false
+      - name: Confirm the tested merge and the installer build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Kraksz/AstralSQL
+          test "$(git -C source rev-parse HEAD)" = "$TARGET"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/19" | jq -e --arg sha "$TARGET" '.merged and .merge_commit_sha == $sha and .head.sha == "bcfc8e3e19fae03f29db17f891c785d1056f70e3"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52884014327" | jq -e '.conclusion == "success" and .head_sha == "bcfc8e3e19fae03f29db17f891c785d1056f70e3"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18296917553/zip" > installer.zip
+          echo "8dfbb16a83a7e826eaf24d82bea6f9eb25517fc9ec436b5c13d1c9f642642c82  installer.zip" | sha256sum --check
+          unzip -q installer.zip -d installer
+          (cd installer && sha256sum --check SHA256SUMS.txt)
+          mkdir release
+          cp 'installer/Astral SQL_0.1.9_x64-setup.exe' "release/$SETUP"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: source/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run desktop:build -- --bundles nsis --ci
+      - name: Rebuild browser assets from the tested tree and check every file
+        working-directory: source
+        run: |
+          set -euo pipefail
+          npm ci
+          GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.9 npm run release:check
+          npm run build
+          curl -fsSL --retry 3 'https://github.com/Kraksz/AstralSQL/releases/download/v0.1.8/astral-sql-playground-0.1.8.zip' -o ../previous.zip
+          manifest=$(python3 ../packaging/.github/workflows/package-playground.py ../previous.zip ../release)
+          echo "Browser manifest SHA-256: $manifest"
+          test "$manifest" = '386aed6c1414ca2d9b386c8f74b113805798e6edcad3abdaa694568ce6a3033f'
+          python3 ../packaging/.github/workflows/package-notices.py ../release
+          cd ../release
+          sha256sum "$SETUP" *.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: upgrade-baseline-0.1.8
-          path: target/release/bundle/nsis/*0.1.8*setup.exe
+          name: release-files
+          path: release/*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+
+  upgrade:
+    runs-on: windows-latest
+    needs: package
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-baseline-0.1.8
+          path: previous
+          run-id: 52884112273
+          github-token: ${{ github.token }}
+      - name: Install 0.1.8, upgrade to 0.1.9, check the installed binary and remove it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'AstralUpgrade'
+          $exe = Join-Path $dir 'astral-sql.exe'
+          function Install-AstralBeta([string]$path, [string]$expectedVersion) {
+            $result = Start-Process -FilePath $path -ArgumentList "/S /D=$dir" -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup failed for $expectedVersion" }
+            $version = (Get-Item $exe).VersionInfo.ProductVersion
+            Write-Host "Installed Astral SQL $version"
+            if ($version -ne $expectedVersion -and $version -ne "$expectedVersion.0") {
+              throw "Unexpected version $version"
+            }
+          }
+          $old = @(Get-ChildItem previous/*0.1.8*setup.exe)
+          if ($old.Count -ne 1) { throw 'Expected one previous installer' }
+          Install-AstralBeta $old[0].FullName '0.1.8'
+          Install-AstralBeta (Resolve-Path "release/$env:SETUP").Path '0.1.9'
+          $app = Start-Process $exe -PassThru
+          try {
+            if (!$app.WaitForInputIdle(30000)) { throw 'Startup timed out' }
+            Start-Sleep 5
+            $app.Refresh()
+            if ($app.HasExited -or !$app.Responding -or $app.MainWindowHandle -eq [IntPtr]::Zero) {
+              throw 'No responsive application window after upgrade'
+            }
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+          }
+          $remove = Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed' }
+
+  publish:
+    needs: [package, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Create the prerelease at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: release
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$TARGET"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.1.9" --silent 2>/dev/null; then
+            echo 'Tag already exists. Review the release before retrying.'
+            exit 1
+          fi
+          cat > ../notes.md <<'NOTES'
+          Astral SQL 0.1.9 brings faster schema loading to the desktop, two new SQL examples and clearer feedback when you filter or export results.
+
+          ## Downloads
+
+          | File | How to use it |
+          | --- | --- |
+          | [Windows x64 setup](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe) | **Unsigned beta** for Windows 10 and 11 with WebView2. Check the SHA-256 hash before running the installer. |
+          | [Browser playground ZIP](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/astral-sql-playground-0.1.9.zip) | Extract the whole folder, run `node start.mjs` with Node.js 24 and open [127.0.0.1:1420](http://127.0.0.1:1420/). Includes SQLite, fonts and six examples. |
+          | [SHA-256 checksums](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/SHA256SUMS.txt) · [License notices](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-notices.zip) | Match the filename and hash for your download. Keep the notices with redistributed packages. |
+
+          Choose the desktop app to open a SQLite file directly or connect to PostgreSQL, MySQL and MariaDB. Linux and macOS users can [build from source](https://github.com/Kraksz/AstralSQL/blob/v0.1.9/docs/handbook/installation.md).
+
+          ## What changed
+
+          - **Faster schema loading.** The Rust backend reuses a pooled connection while inspecting a database. In local tests with simulated network delay and 200 tables, median time to connect and load the schema fell from 588 to 397 ms for PostgreSQL and 373 to 270 ms for MariaDB. Login time alone changed little. SQLite reads the same test schema in 3 queries, down from 401. The desktop demo loads 312 rows in four batches. [Measurements and method](https://github.com/Kraksz/AstralSQL/pull/18)
+          - **Clearer results and exports.** Queries that return zero rows and filters that hide every row give different messages. Export shows the full returned row count, including hidden rows. Compact layouts keep query and export actions in reach. (#4, #8, #13)
+          - **Six built-in examples.** Open Astral playground, press Ctrl+K or Cmd+K and search for `NOT EXISTS` or `HAVING`. Find products with no completed sales or compare stock value by category. SQL clause search reads only the built-in examples. (#5, #15, #16)
+          - **Updated guides.** Follow the illustrated [README](https://github.com/Kraksz/AstralSQL/blob/v0.1.9/README.md) and [save and verify a SQLite backup](https://github.com/Kraksz/AstralSQL/blob/v0.1.9/docs/handbook/querying.md#save-and-verify-a-browser-sqlite-backup). (#6, #14, #17, #19)
+
+          ## Verification and limits
+
+          The release passed frontend, native Rust and disposable MySQL, MariaDB and PostgreSQL checks. A hosted Windows runner checked installation, launch and removal. Upgrade testing used an installer built from the 0.1.8 tag. Clean Windows 10 and 11 machines and external database services still need separate testing.
+
+          [All changes since 0.1.8](https://github.com/Kraksz/AstralSQL/compare/v0.1.8...v0.1.9)
+          NOTES
+          gh release create v0.1.9 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --prerelease \
+            --title 'Astral SQL 0.1.9 beta · Faster schema loading and Windows setup' \
+            --notes-file ../notes.md "$SETUP" astral-sql-playground-0.1.9.zip Astral-SQL-0.1.9-notices.zip SHA256SUMS.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.1.9" --jq .object.sha)" = "$TARGET"
+          gh release view v0.1.9 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets | jq -e '.isPrerelease and (.isDraft|not) and (.assets | length == 4)'
