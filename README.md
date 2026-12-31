@@ -52,7 +52,10 @@ A fresh browser playground returns **50 completed**, **25 processing** and **25 
 | [Top products](examples/playground/units-sold.sql) | `JOIN` and `SUM` | Two products tie at 24 units each. Compare units sold with order lines. |
 | [Running sales](examples/playground/running-sales.sql) | Window functions | The last day adds 1,461 to bring the running total to 7,791. |
 
-The [v0.1.8 browser package](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8) includes the four queries above. [Running from source](#run-the-workspace) adds [Unsold products](examples/playground/unsold-products.sql). Its `NOT EXISTS` query finds six products that have never appeared in a completed order. The [examples guide](examples/playground/README.md) explains why the status check belongs inside the subquery.
+The [v0.1.8 browser package](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8) includes the four queries above. [Running from source](#run-the-workspace) adds two more [playground examples](examples/playground/README.md).
+
+- [Unsold products](examples/playground/unsold-products.sql) uses `NOT EXISTS` to find six products that have never appeared in a completed order.
+- [Inventory by category](examples/playground/inventory-by-category.sql) uses `HAVING` to show the stock value of categories with at least two products.
 
 These results use the sample data in the browser. The desktop demo uses different data.
 
