@@ -57,6 +57,21 @@ describe("Playground examples", () => {
     expect(run("Running sales").at(-1)).toEqual(["2026-09-05", 1461, 7791]);
   });
 
+  it("filters inventory by the number of products in each category", () => {
+    const sql = playgroundExamples.find(
+      (item) => item.name === "Inventory by category",
+    )!.sql;
+    const accessories = ["Accessories", 5, 489, 29501];
+    expect(executeSql(db, sql).rows).toEqual([
+      accessories,
+      ["Audio", 2, 101, 16969],
+      ["Lighting", 2, 97, 8223],
+    ]);
+    expect(executeSql(db, sql.replace(">= 2", ">= 3")).rows).toEqual([
+      accessories,
+    ]);
+  });
+
   it("includes products with no order lines at all in Unsold products", () => {
     const disposable = new SQL.Database();
     try {
