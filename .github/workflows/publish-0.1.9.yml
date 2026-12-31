@@ -1,0 +1,30 @@
+name: Prepare the 0.1.8 installer for upgrade testing
+on:
+  push:
+    branches: ['codex/publish-0.1.9']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 88b26355d47db1e461b6bcb9ffe08f88ed918fc2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run desktop:build -- --bundles nsis --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-baseline-0.1.8
+          path: target/release/bundle/nsis/*0.1.8*setup.exe
+          if-no-files-found: error
+          retention-days: 1
