@@ -114,13 +114,15 @@ fn decode_row(row: &MySqlRow) -> DbResult<Vec<Value>> {
 }
 
 pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
+    // Reuse one session so each metadata query doesn't check out and ping a pool connection.
+    let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
     let database: String =
         sqlx::query_scalar("SELECT CAST(DATABASE() AS CHAR CHARACTER SET utf8mb4)")
-            .fetch_one(pool)
+            .fetch_one(&mut *connection)
             .await
             .map_err(|e| e.to_string())?;
     let tables = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name FROM information_schema.TABLES WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME LIMIT 1001")
-        .bind(&database).fetch_all(pool).await.map_err(|e| e.to_string())?;
+        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
     if tables.len() > 1000 {
         return Err("Schema contains more than 1,000 tables. Narrow the database permissions before inspection.".into());
     }
@@ -141,7 +143,7 @@ pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
     // MySQL 8 can expose schema identifiers and attributes as binary metadata.
     // Request UTF-8 for every textual projection, including on case-sensitive Linux hosts.
     let columns = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(COLUMN_TYPE AS CHAR CHARACTER SET utf8mb4) AS data_type, CAST(IS_NULLABLE AS CHAR CHARACTER SET utf8mb4) AS is_nullable, CAST(COLUMN_KEY AS CHAR CHARACTER SET utf8mb4) AS column_key FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME, ORDINAL_POSITION")
-        .bind(&database).fetch_all(pool).await.map_err(|e| e.to_string())?;
+        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
     let decode_column = |row: &MySqlRow| -> Result<(String, SchemaColumn), sqlx::Error> {
         Ok((
             row.try_get("table_name")?,
@@ -161,7 +163,7 @@ pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
         }
     }
     let keys = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(REFERENCED_TABLE_SCHEMA AS CHAR CHARACTER SET utf8mb4) AS referenced_schema, CAST(REFERENCED_TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_table, CAST(REFERENCED_COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_column FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION")
-        .bind(&database).fetch_all(pool).await.map_err(|e| e.to_string())?;
+        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
     let decode_key = |row: &MySqlRow| -> Result<(String, ForeignKey), sqlx::Error> {
         let target_schema: String = row.try_get("referenced_schema")?;
         let target: String = row.try_get("referenced_table")?;

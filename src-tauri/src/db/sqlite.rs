@@ -111,61 +111,80 @@ fn decode_row(row: &SqliteRow) -> DbResult<Vec<Value>> {
 }
 
 pub async fn schema(pool: &SqlitePool) -> DbResult<Vec<TableSchema>> {
-    let tables = sqlx::query("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 1001")
-        .fetch_all(pool).await.map_err(|e| e.to_string())?;
-    if tables.len() > 1000 {
+    use futures_util::TryStreamExt;
+
+    let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
+    let names = sqlx::query_scalar::<_, String>(
+        "SELECT name FROM main.sqlite_schema
+         WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+         ORDER BY name LIMIT 1001",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|e| e.to_string())?;
+    if names.len() > 1000 {
         return Err(
             "Schema contains more than 1,000 tables. Narrow this database before inspection."
                 .into(),
         );
     }
-    let mut result = Vec::with_capacity(tables.len());
-    for table in tables {
-        let name: String = table.try_get("name").map_err(|e| e.to_string())?;
-        let columns = sqlx::query(
-            "SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?) ORDER BY cid",
-        )
-        .bind(&name)
-        .fetch_all(pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        let columns = columns
-            .iter()
-            .map(|row| {
-                Ok(SchemaColumn {
-                    name: row.try_get("name")?,
-                    data_type: row.try_get("type")?,
-                    nullable: row.try_get::<i64, _>("notnull")? == 0,
-                    primary_key: row.try_get::<i64, _>("pk")? > 0,
-                })
-            })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(|e| e.to_string())?;
-        let keys = sqlx::query(
-            "SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?) ORDER BY id, seq",
-        )
-        .bind(&name)
-        .fetch_all(pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        let mut foreign_keys = Vec::with_capacity(keys.len());
-        for row in keys {
-            let referenced_table: String = row.try_get("table").map_err(|e| e.to_string())?;
-            let referenced_column: Option<String> = row.try_get("to").map_err(|e| e.to_string())?;
-            foreign_keys.push(ForeignKey {
-                column: row.try_get("from").map_err(|e| e.to_string())?,
-                referenced_table,
-                referenced_column: referenced_column.unwrap_or_else(|| "PRIMARY KEY".into()),
-            });
-        }
-        result.push(TableSchema {
+
+    let mut tables = Vec::with_capacity(names.len());
+    let mut index = std::collections::HashMap::with_capacity(names.len());
+    for name in names {
+        index.insert(name.clone(), tables.len());
+        tables.push(TableSchema {
             name,
             schema: Some("main".into()),
-            columns,
-            foreign_keys,
+            columns: Vec::new(),
+            foreign_keys: Vec::new(),
         });
     }
-    Ok(result)
+
+    // Stream two batches on the same connection instead of sending two commands
+    // per table to the SQLite worker. Keep identifiers as data, even for quoted names.
+    let mut columns = sqlx::query_as::<_, (String, String, String, i64, i64)>(
+        r#"SELECT s.name, c.name, c.type, c."notnull", c.pk
+           FROM main.sqlite_schema AS s
+           JOIN pragma_table_xinfo(s.name, 'main') AS c
+           WHERE s.type IN ('table', 'view') AND s.name NOT LIKE 'sqlite_%'
+           ORDER BY s.name, c.cid"#,
+    )
+    .fetch(&mut *connection);
+    while let Some((table, name, data_type, not_null, pk)) =
+        columns.try_next().await.map_err(|e| e.to_string())?
+    {
+        if let Some(&i) = index.get(&table) {
+            tables[i].columns.push(SchemaColumn {
+                name,
+                data_type,
+                nullable: not_null == 0,
+                primary_key: pk > 0,
+            });
+        }
+    }
+    drop(columns);
+
+    let mut keys = sqlx::query_as::<_, (String, String, String, Option<String>)>(
+        r#"SELECT s.name, f."from", f."table", f."to"
+           FROM main.sqlite_schema AS s
+           JOIN pragma_foreign_key_list(s.name, 'main') AS f
+           WHERE s.type IN ('table', 'view') AND s.name NOT LIKE 'sqlite_%'
+           ORDER BY s.name, f.id, f.seq"#,
+    )
+    .fetch(&mut *connection);
+    while let Some((table, column, referenced_table, target)) =
+        keys.try_next().await.map_err(|e| e.to_string())?
+    {
+        if let Some(&i) = index.get(&table) {
+            tables[i].foreign_keys.push(ForeignKey {
+                column,
+                referenced_table,
+                referenced_column: target.unwrap_or_else(|| "PRIMARY KEY".into()),
+            });
+        }
+    }
+    Ok(tables)
 }
 
 async fn seed_demo(pool: &SqlitePool) -> DbResult<()> {
@@ -203,8 +222,10 @@ async fn seed_demo(pool: &SqlitePool) -> DbResult<()> {
         "Netherlands",
     ];
     let plans = ["pro", "team", "free", "pro", "team"];
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
-    for i in 1..=100i64 {
+    // Populate the demo in four worker calls. The largest batch binds 600 values.
+    let mut users =
+        sqlx::QueryBuilder::new("INSERT INTO users (id,name,email,country,plan,created_at) ");
+    users.push_values(1..=100i64, |mut row, i| {
         let n = i as usize - 1;
         let name = format!(
             "{} {}",
@@ -218,19 +239,13 @@ async fn seed_demo(pool: &SqlitePool) -> DbResult<()> {
             i
         );
         let created = format!("2026-08-{:02} {:02}:{:02}:00", n % 28 + 1, n % 24, n % 60);
-        sqlx::query(
-            "INSERT INTO users (id,name,email,country,plan,created_at) VALUES (?,?,?,?,?,?)",
-        )
-        .bind(i)
-        .bind(name)
-        .bind(email)
-        .bind(countries[n % countries.len()])
-        .bind(plans[n % plans.len()])
-        .bind(created)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-    }
+        row.push_bind(i)
+            .push_bind(name)
+            .push_bind(email)
+            .push_bind(countries[n % countries.len()])
+            .push_bind(plans[n % plans.len()])
+            .push_bind(created);
+    });
     let names = [
         "Orbit Keyboard",
         "Lunar Mouse",
@@ -245,37 +260,53 @@ async fn seed_demo(pool: &SqlitePool) -> DbResult<()> {
         "Microphone",
         "Travel Case",
     ];
-    for (i, name) in names.iter().enumerate() {
-        sqlx::query("INSERT INTO products (id,name,category,price,stock) VALUES (?,?,?,?,?)")
-            .bind(i as i64 + 1)
-            .bind(*name)
-            .bind(if i % 2 == 0 {
+    let mut products =
+        sqlx::QueryBuilder::new("INSERT INTO products (id,name,category,price,stock) ");
+    products.push_values(names.iter().enumerate(), |mut row, (i, name)| {
+        row.push_bind(i as i64 + 1)
+            .push_bind(*name)
+            .push_bind(if i % 2 == 0 {
                 "Accessories"
             } else {
                 "Workspace"
             })
-            .bind(29.0 + i as f64 * 15.0)
-            .bind(25 + i as i64 * 7)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    for i in 1..=100i64 {
+            .push_bind(29.0 + i as f64 * 15.0)
+            .push_bind(25 + i as i64 * 7);
+    });
+
+    let sales = (1..=100i64).map(|i| {
         let product = (i - 1) % 12 + 1;
         let price = 29.0 + (product - 1) as f64 * 15.0;
-        let quantity = (i % 3) + 1;
-        sqlx::query("INSERT INTO orders (id,user_id,status,total,created_at) VALUES (?,?,?,?,?)")
-            .bind(i)
-            .bind(i)
-            .bind(["completed", "pending", "processing", "completed"][(i % 4) as usize])
-            .bind(price * quantity as f64)
-            .bind(format!("2026-09-{:02} 12:00:00", (i - 1) % 6 + 1))
+        (i, product, (i % 3) + 1, price)
+    });
+    let mut orders =
+        sqlx::QueryBuilder::new("INSERT INTO orders (id,user_id,status,total,created_at) ");
+    orders.push_values(sales.clone(), |mut row, (i, _, quantity, price)| {
+        row.push_bind(i)
+            .push_bind(i)
+            .push_bind(["completed", "pending", "processing", "completed"][(i % 4) as usize])
+            .push_bind(price * quantity as f64)
+            .push_bind(format!("2026-09-{:02} 12:00:00", (i - 1) % 6 + 1));
+    });
+    let mut items = sqlx::QueryBuilder::new(
+        "INSERT INTO order_items (id,order_id,product_id,quantity,unit_price) ",
+    );
+    items.push_values(sales, |mut row, (i, product, quantity, price)| {
+        row.push_bind(i)
+            .push_bind(i)
+            .push_bind(product)
+            .push_bind(quantity)
+            .push_bind(price);
+    });
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    for mut batch in [users, products, orders, items] {
+        batch
+            .build()
+            .persistent(false)
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        sqlx::query("INSERT INTO order_items (id,order_id,product_id,quantity,unit_price) VALUES (?,?,?,?,?)")
-            .bind(i).bind(i).bind(product).bind(quantity).bind(price)
-            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
     }
     tx.commit().await.map_err(|e| e.to_string())?;
     Ok(())
