@@ -14,7 +14,8 @@ server. Opening `index.html` directly can prevent the SQLite worker from loading
 
 The browser app stores local data under this site address in your browser
 profile. Use a fresh profile if you use the same address for other projects.
-Export a backup before clearing site data.
+Before switching profiles or clearing site data,
+[save and verify a SQLite backup](querying.md#save-and-verify-a-browser-sqlite-backup).
 
 ## Windows
 
