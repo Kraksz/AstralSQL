@@ -228,7 +228,8 @@ async fn metadata_preserves_column_and_composite_key_order() {
          CREATE TABLE child(y INT, b INT, total INT AS (y + b),
                             FOREIGN KEY(y, b) REFERENCES parent(z, a));
          CREATE TABLE target(id INTEGER PRIMARY KEY);
-         CREATE TABLE other(id INT REFERENCES target);",
+         CREATE TABLE other(id INT REFERENCES target);
+         CREATE TEMP TABLE child(shadow TEXT);",
     )
     .execute(&db)
     .await
@@ -254,6 +255,20 @@ async fn metadata_preserves_column_and_composite_key_order() {
     );
     assert_eq!(tables[1].foreign_keys[0].referenced_column, "PRIMARY KEY");
     assert!(tables[2].columns.iter().all(|c| c.primary_key));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn schema_rejects_too_many_tables_before_reading_columns() {
+    let db = sqlite::connect(&config(":memory:")).await.unwrap();
+    // Reading the broken view's columns would fail if inspection skipped the limit.
+    let mut setup = String::from("CREATE VIEW broken AS SELECT * FROM missing;");
+    for i in 0..1000 {
+        setup.push_str(&format!("CREATE TABLE t{i}(id INTEGER);"));
+    }
+    sqlx::raw_sql(&setup).execute(&db).await.unwrap();
+    let error = sqlite::schema(&db).await.unwrap_err();
+    assert!(error.contains("1,000 tables"), "{error}");
     db.close().await;
 }
 
