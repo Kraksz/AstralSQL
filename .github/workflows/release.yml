@@ -45,7 +45,7 @@ jobs:
             if (!$app.WaitForInputIdle(30000)) { throw 'Application startup timed out' }
             Start-Sleep -Seconds 5
             $app.Refresh()
-            if ($app.HasExited -or !$app.Responding -or !$app.MainWindowHandle) {
+            if ($app.HasExited -or !$app.Responding -or $app.MainWindowHandle -eq [IntPtr]::Zero) {
               throw 'No responsive application window'
             }
           } finally {

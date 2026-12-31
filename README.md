@@ -8,7 +8,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8"><strong>Download the browser beta</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe"><img alt="Download the unsigned Windows x64 beta" src="https://img.shields.io/badge/Windows_x64-0.1.9_beta-1674ba?style=for-the-badge"></a>
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/astral-sql-playground-0.1.9.zip"><img alt="Download the browser playground ZIP" src="https://img.shields.io/badge/Browser_playground-ZIP-008375?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.9"><strong>Release notes</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="docs/handbook/README.md">Handbook</a> &nbsp;·&nbsp;
   <a href="https://github.com/Kraksz/AstralSQL/wiki">Wiki</a> &nbsp;·&nbsp;
@@ -27,9 +32,21 @@
 
 ## Quick start
 
+### Windows desktop
+
+Download the [Windows x64 installer](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe) for Windows 10 or 11 with WebView2. This beta is **unsigned**. Compare the SHA-256 hash with the entry for the same filename in [SHA256SUMS.txt](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/SHA256SUMS.txt). In PowerShell, run this from your downloads folder.
+
+```powershell
+Get-FileHash .\Astral-SQL-0.1.9-windows-x64-setup.exe -Algorithm SHA256
+```
+
+Open Astral SQL and try **Astral playground**, open a SQLite file or [connect to a database server](docs/handbook/connections.md). The desktop app runs without Node.js.
+
+### Browser playground
+
 Explore 100 sample orders with the built-in SQLite engine. You need **Node.js 24** to serve the browser app locally. The ZIP includes the app, fonts and database engine.
 
-1. Download the [browser playground ZIP](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.8/astral-sql-playground-0.1.8.zip) from [v0.1.8 beta](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8). The release also includes [SHA-256 checksums](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.8/SHA256SUMS.txt).
+1. Download the [browser playground ZIP](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/astral-sql-playground-0.1.9.zip). Its hash is in the same checksum file as the Windows installer.
 2. Extract the whole archive. Open a terminal in the folder containing `start.mjs` and run `node start.mjs`.
 3. Open [127.0.0.1:1420](http://127.0.0.1:1420/) and select **Astral playground**. To stop the local server later, press **Ctrl+C** in the terminal.
 
@@ -51,13 +68,18 @@ A fresh browser playground returns **50 completed**, **25 processing** and **25 
 | [Low stock](examples/playground/low-stock.sql) | `WHERE` and `ORDER BY` | Change the threshold from 50 to 40. Two products remain. |
 | [Top products](examples/playground/units-sold.sql) | `JOIN` and `SUM` | Two products tie at 24 units each. Compare units sold with order lines. |
 | [Running sales](examples/playground/running-sales.sql) | Window functions | The last day adds 1,461 to bring the running total to 7,791. |
+| [Unsold products](examples/playground/unsold-products.sql) | `NOT EXISTS` | Six products have never appeared in a completed order. |
+| [Inventory by category](examples/playground/inventory-by-category.sql) | `HAVING` | Three categories have at least two products each. |
 
-The [v0.1.8 browser package](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8) includes the four queries above. [Running from source](#run-the-workspace) adds two more [playground examples](examples/playground/README.md).
+### Which categories hold the most stock value?
 
-- [Unsold products](examples/playground/unsold-products.sql) uses `NOT EXISTS` to find six products that have never appeared in a completed order.
-- [Inventory by category](examples/playground/inventory-by-category.sql) uses `HAVING` to show the stock value of categories with at least two products.
+Press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac), type `HAVING` and open **Inventory by category**. You can search all [six built-in examples](examples/playground/README.md) by SQL clause. The palette keeps the contents of your own queries out of this search.
 
-These results use the sample data in the browser. The desktop demo uses different data.
+Run the example. For each category, `SUM(stock * price)` adds up the value of the units on hand.
+
+[![Browser demo stock value by category. Accessories 29,501, Audio 16,969, Lighting 8,223.](docs/images/inventory.svg)](examples/playground/inventory-by-category.sql)
+
+Change `HAVING COUNT(*) >= 2` to `HAVING COUNT(*) >= 3` and run it again. Only **Accessories** remains. The other categories each have just two products. The desktop demo uses different data.
 
 ## Browser or desktop?
 
@@ -66,9 +88,13 @@ These results use the sample data in the browser. The desktop demo uses differen
 | **SQLite** | Explore the sample data or import a copy of a file up to 128 MiB. | Open a database file directly on disk. |
 | **Server connections** | SQLite only. | Connect directly to PostgreSQL, MySQL or MariaDB. [Configure a connection](docs/handbook/connections.md). |
 | **Storage** | Changes stay in this browser profile and site origin. Export a backup to keep a file. | Writes go to the selected database. Saved passwords use the OS credential vault when requested. |
-| **Getting started** | [Use the ZIP](#quick-start) or [run the source](#run-the-workspace). | Review [platform requirements](docs/handbook/installation.md) and [build the desktop app](#run-the-native-desktop-app). |
+| **Getting started** | [Use the ZIP](#quick-start) or [run the source](#run-the-workspace). | [Install on Windows](#windows-desktop) or [build from source](#run-the-native-desktop-app). |
 
-**Beta status** · The GitHub download above is the browser package. Windows beta installers are unsigned. See the [release checklist](docs/release-checklist.md) for platform testing and known gaps.
+### Faster schema loading on desktop
+
+The Rust backend now keeps one pooled connection while it loads a schema. For a SQLite database with 200 tables, that takes **3 metadata queries**, down from 401. The native playground also loads its 312 sample rows in four batches.
+
+In [local benchmarks with simulated network delay](https://github.com/Kraksz/AstralSQL/pull/18), the median time to connect and load 200 tables fell from **588 to 397 ms** on PostgreSQL and **373 to 270 ms** on MariaDB. Most of the time saved came after login. Your results will depend on network latency and schema size.
 
 ## Features
 
@@ -78,7 +104,7 @@ These results use the sample data in the browser. The desktop demo uses differen
 - **Move data.** Export result sets as CSV or JSON, save a SQLite backup or [review a SQL script](docs/handbook/querying.md#sql-files) before importing it.
 
 > [!TIP]
-> The grid filter only changes what you see. **CSV and JSON include all returned rows**, even hidden ones. In the source build, open **Export** to check how many rows the file will contain. To export a subset, add a `WHERE` clause and run the query again.
+> The grid filter only changes what you see. **CSV and JSON include all returned rows**, even hidden ones. Open **Export** to check how many rows the file will contain. To export a subset, add a `WHERE` clause and run the query again.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
@@ -86,11 +112,13 @@ These results use the sample data in the browser. The desktop demo uses differen
 | Find a command or example | <kbd>Ctrl</kbd> + <kbd>K</kbd> | <kbd>⌘</kbd> + <kbd>K</kbd> |
 | Save the query | <kbd>Ctrl</kbd> + <kbd>S</kbd> | <kbd>⌘</kbd> + <kbd>S</kbd> |
 
+If the grid is empty, check the message in the grid. When a filter hides every row, clearing the filter brings the data back without running the query again.
+
 ## Query and storage behavior
 
 The browser runs SQLite in a Web Worker. The desktop app uses Rust and SQLx to connect directly to the chosen database. Astral SQL has no cloud query relay or analytics service. Saved queries and history can contain sensitive text. Keep credentials out of SQL.
 
-**Run query** executes one statement in auto-commit mode. Writes can take effect immediately. Cancelling a native operation may leave writes committed. Check the target database before retrying. Back up your data before importing scripts.
+**Run query** executes one statement in auto-commit mode. Writes can take effect immediately. Cancelling a native operation may leave writes committed. Check the target database before retrying. Before importing scripts, [save and verify a SQLite backup](docs/handbook/querying.md#save-and-verify-a-browser-sqlite-backup).
 
 The grid returns up to 1,000 rows by default. You can raise the limit to 10,000. See [query limits and file formats](docs/handbook/querying.md#query-limits) for timeouts, import sizes and unsupported formats.
 
