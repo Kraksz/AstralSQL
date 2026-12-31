@@ -6,7 +6,7 @@ Select **Astral playground** and click **Examples** in the query tab bar.
 Choose **Orders by status**, then **Run query**. A new browser playground
 returns 50 completed, 25 processing and 25 shipped orders. The desktop app
 has its own sample data. To find the examples from the keyboard, press
-Ctrl+K (Cmd+K on Mac) and search for `example`.
+Ctrl+K (Cmd+K on Mac) and search for `example` or a clause such as `GROUP BY`.
 
 Try **Low stock** next. Change `stock < 50` to `stock < 40` and run it again.
 You should see two products in a fresh browser playground. See the
@@ -84,7 +84,7 @@ Each connection and tab has its own result filter. Running a successful query
 clears the filter for that result. CSV and JSON exports include all returned
 rows, even when a filter hides some of them. For example, filter the three
 **Orders by status** rows by `shipped`. The grid shows one row and the export
-contains three. The source build shows this count when you open **Export**.
+contains three. Open **Export** to check this count.
 Use a SQL `WHERE` clause to limit which rows you export. Increase the result
 cap and rerun if needed.
 Browser downloads can require permission. Interactive transactions are not

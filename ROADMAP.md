@@ -2,17 +2,17 @@
 
 [Task board](https://github.com/users/Kraksz/projects/1/views/1) · [Review calendar](https://github.com/users/Kraksz/projects/1/views/2) · [Issue list](https://github.com/users/Kraksz/projects/1/views/3) · [Wiki](https://github.com/Kraksz/AstralSQL/wiki)
 
-The next round of work focuses on two questions. Can someone learning SQL find a useful example by the clause they remember? Can they tell exactly what a query returned and what they are about to save?
+The 0.1.9 beta adds two SQL examples, clearer result counts and [faster schema loading](README.md#faster-schema-loading-on-desktop). Platform testing and signing remain priorities for the desktop app.
 
 ## What you can try today
 
 | Where | What to try |
 | --- | --- |
-| [Browser beta 0.1.8](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8) | Open **Astral playground → Examples**. Four queries cover grouping, low stock, joins and running totals. Each tab keeps its own result filter. |
-| [Source build](README.md#run-the-workspace) | Find six [unsold products](examples/playground/unsold-products.sql) with `NOT EXISTS`. Filter a result, then open **Export** to check how many rows the file will contain. [Compact layouts](https://github.com/Kraksz/AstralSQL/pull/8) keep SQL and export actions within reach. |
-| [Desktop build](README.md#run-the-native-desktop-app) | Open a SQLite file or [connect directly](docs/handbook/connections.md) to PostgreSQL, MySQL or MariaDB. The browser package runs SQLite only. |
+| [Browser beta 0.1.9](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.9) | Open **Astral playground → Examples**. Search the six queries by SQL clause with **Ctrl+K**. Each tab keeps its own result filter. |
+| [Playground exercises](examples/playground/README.md) | Find six [unsold products](examples/playground/unsold-products.sql) with `NOT EXISTS`. Filter a result, then open **Export** to check how many rows the file will contain. [Compact layouts](https://github.com/Kraksz/AstralSQL/pull/8) keep SQL and export actions within reach. |
+| [Desktop beta](README.md#windows-desktop) | Open a SQLite file or [connect directly](docs/handbook/connections.md) to PostgreSQL, MySQL or MariaDB. The browser package runs SQLite only. |
 
-## Priorities for the next beta
+## Changes in 0.1.9
 
 | Area | How to tell the change works | Track it |
 | --- | --- | --- |

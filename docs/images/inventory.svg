@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="236" viewBox="0 0 840 236" role="img" aria-labelledby="title description">
+  <title id="title">Inventory by category</title>
+  <desc id="description">Stock value for categories with two or more products in the browser demo. Accessories 29,501. Audio 16,969. Lighting 8,223.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#0b2036"/>
+      <stop offset="1" stop-color="#070f1e"/>
+    </linearGradient>
+    <linearGradient id="bar">
+      <stop stop-color="#1685da"/>
+      <stop offset="1" stop-color="#64e3f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="236" fill="url(#sky)" rx="16"/>
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="32" y="42" font-size="22" font-weight="bold" fill="#f3f9ff">Inventory by category</text>
+    <text x="808" y="41" text-anchor="end" font-size="17" fill="#8adcf9">Stock value · 2+ products</text>
+    <path d="M32 63H808" stroke="#26445a"/>
+    <g fill="#cde3f7" font-size="19">
+      <text x="32" y="105">Accessories</text>
+      <text x="32" y="153">Audio</text>
+      <text x="32" y="201">Lighting</text>
+    </g>
+    <path d="M182 98H692M182 146H692M182 194H692" stroke="#152f47" stroke-width="16" stroke-linecap="round"/>
+    <!-- Lengths share a zero baseline and a scale of 17 px per 1,000. -->
+    <g fill="url(#bar)">
+      <rect x="174" y="90" width="501.52" height="16" rx="8"/>
+      <rect x="174" y="138" width="288.47" height="16" rx="8"/>
+      <rect x="174" y="186" width="139.79" height="16" rx="8"/>
+    </g>
+    <g text-anchor="end" fill="#ecf8ff" font-family="Consolas, monospace" font-size="20" font-weight="bold">
+      <text x="808" y="105">29,501</text>
+      <text x="808" y="153">16,969</text>
+      <text x="808" y="201">8,223</text>
+    </g>
+  </g>
+</svg>

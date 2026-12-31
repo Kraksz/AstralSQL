@@ -10,7 +10,7 @@
 ## Choose the artifacts
 
 - **Browser playground.** Serve the complete production build, including the SQLite worker, WASM and local fonts. For a portable browser ZIP, include a local launcher, usage instructions and third-party notices. Test the extracted ZIP with a fresh browser profile. Confirm **Orders by status** returns the [expected rows](../README.md#try-a-query).
-- **Windows x64.** A version tag starts [Build Windows beta artifacts](../.github/workflows/release.yml). It can also run manually. Download the NSIS installer and SHA-256 file from Actions. Check installation, upgrade, launch and uninstall on a clean Windows machine before publishing an installer. Clearly identify unsigned builds.
+- **Windows x64.** A version tag starts [Build Windows beta artifacts](../.github/workflows/release.yml). It also runs on pull requests changing the Tauri configuration or the workflow itself, and can run manually. Download the NSIS installer and SHA-256 file from Actions. Check installation, upgrade, launch and uninstall on a clean Windows machine before publishing an installer. Clearly identify unsigned builds.
 - **Linux and macOS.** Use the [manual platform workflow](../.github/workflows/platforms.yml). Check packages on the target operating system before offering them as downloads.
 - **Source.** GitHub supplies source snapshots for each tag. To prepare the website source ZIP, run `npm run source:zip` in a clean checkout. The [archive script](../scripts/source-zip.mjs) excludes build outputs, dependencies, databases and local hosting configuration. Inspect the archive for sensitive files before distribution.
 

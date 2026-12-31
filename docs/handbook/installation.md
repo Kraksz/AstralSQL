@@ -2,8 +2,8 @@
 
 ## Browser playground
 
-Download the browser ZIP from [Astral SQL 0.1.8 beta](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.8).
-Choose `astral-sql-playground-0.1.8.zip` from the assets. The source archives
+Download the browser ZIP from [Astral SQL 0.1.9 beta](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.9).
+Choose `astral-sql-playground-0.1.9.zip` from the assets. The source archives
 need a build. Extract the browser ZIP and run `node start.mjs` with Node.js 24
 from the folder containing that file. Keep the terminal open and visit
 [the local playground](http://127.0.0.1:1420/). Try [your first query](querying.md).
@@ -19,9 +19,11 @@ Before switching profiles or clearing site data,
 
 ## Windows
 
-Download the Windows beta from the Astral site. It supports Windows 10/11 x64 and
-requires WebView2. The installer is unsigned; trusted publisher signing and
-clean-machine install/upgrade/uninstall checks remain pending.
+Download [Astral-SQL-0.1.9-windows-x64-setup.exe](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe)
+from the [0.1.9 beta](https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.9).
+This unsigned build targets Windows 10 and 11 on x64 and requires WebView2.
+[Check the SHA-256 hash](../../README.md#windows-desktop) before running setup.
+The [release checklist](../release-checklist.md) covers outstanding platform checks.
 
 ## Linux
 

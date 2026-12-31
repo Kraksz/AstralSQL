@@ -1,7 +1,12 @@
-# Release verification — 0.1.8 beta
+# Release verification — 0.1.9 beta
 
-This document records checks for the source package. It is not a claim that every
-server, operating system, or SQL dialect has been validated.
+## 0.1.9 scope
+
+- Browser checks cover all six examples, command search by SQL clause, empty results and export counts. [Verify a SQLite backup](handbook/querying.md#save-and-verify-a-browser-sqlite-backup) before moving data between profiles.
+- The [native measurements](https://github.com/Kraksz/AstralSQL/pull/18) cover SQLite and local PostgreSQL and MariaDB instances. Test hosted services separately.
+- The [Windows workflow](../.github/workflows/release.yml) checks silent installation, a responsive window and removal on a hosted runner. Check upgrades and WebView2 setup on clean Windows 10 and 11 machines before a stable release. The beta is unsigned.
+
+The records below describe earlier builds.
 
 ## 0.1.8 playground examples
 
@@ -9,7 +14,7 @@ server, operating system, or SQL dialect has been validated.
 - Headless Chromium ran all four examples in the production browser build. Checked keyboard search, the empty search state, a 375 px viewport, filter isolation between tabs and hiding examples on a separate SQLite file.
 - Native demo checks cover the database core. The 0.1.8 installer and clean-machine upgrade have not been verified. Manual checks recorded for older versions below remain historical.
 
-## Automated checks
+## Earlier automated checks
 
 - Frontend: real SQLite behavior, SQL import rollback, credential/profile
   allowlisting, export safety, worker handling, pointer mapping, frame-rate
@@ -24,7 +29,7 @@ server, operating system, or SQL dialect has been validated.
 - npm production dependency advisory checks for both projects.
 - Version consistency and clean source archive contents.
 
-## Manual workflow checks
+## Earlier manual workflow checks
 
 - [x] Landing-page aurora starts automatically; the pause toggle and stored preference were removed.
 - [x] Cursor sweep visibly changes ribbon deformation. Offscreen/hidden rendering suspension remains.
