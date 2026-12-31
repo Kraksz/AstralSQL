@@ -13,6 +13,25 @@ You should see two products in a fresh browser playground. See the
 [SQLite examples](https://github.com/Kraksz/AstralSQL/tree/main/examples/playground)
 for joins and running totals. Opening an example leaves your existing tabs intact.
 
+## Save and verify a browser SQLite backup
+
+1. Open the browser playground in a fresh browser profile. Check that the **Active connection** selector above the editor shows **Astral playground**. This exercise uses only the built-in sample data.
+2. In **Results**, choose **Export → Backup SQLite file** and save the downloaded `.sqlite` file.
+3. Choose **Open SQLite file** in the sidebar and select the file you just saved. Check that **Active connection** now shows the filename (for example, `astral_demo.sqlite`).
+4. Open a new query, paste the following SQL and choose **Run query**.
+
+```sql
+SELECT COUNT(*) AS order_count FROM orders;
+```
+
+On a fresh playground, the copy returns one row with **order_count = 100**.
+The browser imports a copy into local storage. Edits there leave the file on
+disk unchanged. Export another backup to keep later changes.
+
+A SQLite backup contains the whole database, including its tables, data and
+indexes. A `.sql` script contains statements to run. CSV and JSON exports
+contain only the rows returned by one query, subject to the result limit.
+
 ## Use your own database
 
 Open a SQLite `.db`, `.sqlite`, or `.sqlite3` database, or create a desktop server
