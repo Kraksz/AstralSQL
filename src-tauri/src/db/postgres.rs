@@ -135,8 +135,10 @@ fn decode_row(row: &PgRow) -> DbResult<Vec<Value>> {
 }
 
 pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
+    // Reuse one session so each metadata query doesn't check out and ping a pool connection.
+    let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
     let tables = sqlx::query("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_schema, table_name LIMIT 1001")
-        .fetch_all(pool).await.map_err(|e| e.to_string())?;
+        .fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
     if tables.len() > 1000 {
         return Err("Schema contains more than 1,000 tables. Narrow the database permissions before inspection.".into());
     }
@@ -167,7 +169,7 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
         WHERE con.contype='p' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
     "#,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|e| e.to_string())?;
     let decode_key = |row: &PgRow| -> Result<(String, String, String), sqlx::Error> {
@@ -189,7 +191,7 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
         ORDER BY c.table_schema, c.table_name, c.ordinal_position
     "#,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|e| e.to_string())?;
     let decode_column = |row: &PgRow| -> Result<((String, String), SchemaColumn), sqlx::Error> {
@@ -232,7 +234,7 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
         ORDER BY source_ns.nspname, source.relname, con.conname, a.pos
     "#,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|e| e.to_string())?;
     let decode_foreign = |row: &PgRow| -> Result<((String, String), ForeignKey), sqlx::Error> {
