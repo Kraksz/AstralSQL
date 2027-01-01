@@ -67,6 +67,10 @@ The harness generates credentials and test certificates and starts disposable lo
 
 ## Website
 
+Use Node.js 24 for the website. Wrangler requires at least 22.19. The [release links](../website/lib/release.mjs) are shared by the homepage and installation guide. When preparing a new release, update the version there and check the matching README links with `npm run release:check`.
+
+Run `npm audit` in the root and in `website/` after changing dependencies. The website overrides two transitive versions. Check `npm ls fflate ws` after updating Satori or the Cloudflare tools, then remove the overrides once the parent packages resolve patched versions on their own.
+
 The website includes a copy of the browser app at `/playground/index.html`. Edit the shared connection guide and aurora in [the app components](../src/components), then sync from the repository root. The sync command replaces the generated browser bundle and shared site components.
 
 ```sh

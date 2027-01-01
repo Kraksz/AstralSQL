@@ -1,3 +1,4 @@
+import { checksums, releaseVersion, windowsInstaller } from "@/lib/release.mjs";
 import SiteNavigation from "@/components/SiteNavigation";
 import {
   GitFork as Github,
@@ -367,12 +368,11 @@ export default function Home() {
             <p>
               Windows 10 / 11 · x64
               <br />
-              Native desktop beta · v0.1.9
+              Native desktop beta · v{releaseVersion}
             </p>
             <a
               className="cta-primary"
-              href="https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe?v=0.1.9"
-              download
+              href={windowsInstaller}
             >
               Download installer <ArrowDown size={16} />
             </a>
@@ -435,7 +435,7 @@ export default function Home() {
             On iPhone or iPad?{" "}
             <a href="/docs/install#ios">Read the mobile availability note ↗</a>
           </span>
-          <a href="/downloads/SHA256SUMS.txt">Download checksums ↗</a>
+          <a href={checksums}>Download checksums ↗</a>
         </div>
       </section>
       <footer className="site-footer">
