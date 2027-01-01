@@ -20,7 +20,6 @@ export function Header({
         <span>
           astral<span className="brand-sql">SQL</span>
         </span>
-        <span className="version">BETA</span>
       </a>
       <button
         className="icon-button sidebar-toggle"

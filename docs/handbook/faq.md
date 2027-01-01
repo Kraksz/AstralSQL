@@ -3,7 +3,6 @@
 ## Is Astral free?
 
 Yes. Astral uses the MIT license. Third-party dependencies retain their licenses.
-The current release is beta.
 
 ## Which engines are supported?
 
@@ -24,14 +23,13 @@ putting secrets in scripts.
 
 ## Why does Windows say Unknown publisher?
 
-The beta installer is unsigned. SmartScreen reputation warnings differ from named
+The installer is unsigned. SmartScreen reputation warnings differ from named
 antivirus detections. A warning does not prove a file is safe or malicious. Do not
 disable Windows protection. [Microsoft explains reputation checks here](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
 ## Are Linux, Mac, and iOS downloads available?
 
-Windows has a beta installer. Linux and macOS currently use source builds and need
-release verification. iOS has no native app; the website and docs work on phones.
+[Setup wizards](installation.md) are available for Windows, Linux x64 and macOS. iOS has no native app; the website and docs work on phones.
 
 ## Can I import a phpMyAdmin SQL export into SQLite?
 
@@ -40,5 +38,5 @@ and review the SQL separately. Opening the script does not execute it.
 
 ## Is this production-ready?
 
-It is beta. Signing, clean-machine installation, cross-platform packaging,
-external TLS/SSH validation, and measured performance remain release gates.
+Test your workflow on a copy of the data first. Publisher signing, clean-machine coverage,
+external TLS/SSH validation and hardware measurements remain open checks.

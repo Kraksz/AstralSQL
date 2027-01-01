@@ -1,4 +1,4 @@
-# Publish an Astral SQL beta
+# Publish an Astral SQL release
 
 ## Review the change
 
@@ -10,13 +10,13 @@
 ## Choose the artifacts
 
 - **Browser playground.** Serve the complete production build, including the SQLite worker, WASM and local fonts. For a portable browser ZIP, include a local launcher, usage instructions and third-party notices. Test the extracted ZIP with a fresh browser profile. Confirm **Orders by status** returns the [expected rows](../README.md#try-a-query).
-- **Windows x64.** A version tag starts [Build Windows beta artifacts](../.github/workflows/release.yml). It also runs on pull requests changing the Tauri configuration or the workflow itself, and can run manually. Download the NSIS installer and SHA-256 file from Actions. Check installation, upgrade, launch and uninstall on a clean Windows machine before publishing an installer. Clearly identify unsigned builds.
-- **Linux and macOS.** Use the [manual platform workflow](../.github/workflows/platforms.yml). Check packages on the target operating system before offering them as downloads.
+- **Windows x64.** A version tag starts [Build desktop installers](../.github/workflows/release.yml). It also runs on pull requests changing the Tauri configuration or the workflow itself, and can run manually. Download the tested NSIS installer from Actions. Check installation, upgrade, launch and uninstall on a clean Windows machine before publishing an installer. Clearly identify unsigned builds.
+- **Linux and macOS.** The [platform workflow](../.github/workflows/platforms.yml) runs with the Windows build or on demand. It tests a GTK wizard and .deb on Ubuntu 24.04 and builds a universal .pkg on macOS. Check both CPU architectures on real Macs. Disclose signing and notarization status.
 - **Source.** GitHub supplies source snapshots for each tag. To prepare the website source ZIP, run `npm run source:zip` in a clean checkout. The [archive script](../scripts/source-zip.mjs) excludes build outputs, dependencies, databases and local hosting configuration. Inspect the archive for sensitive files before distribution.
 
 ## Publish and verify
 
-Create a GitHub prerelease for the tested tag. Attach only the packages you verified, include SHA-256 checksums and explain what is included, what requires a separate build and what remains untested. The packaging workflows upload temporary artifacts to Actions. They do not publish a release.
+Use a regular GitHub release for a numbered public version. Reserve the prerelease flag for previews. Publish only from the tested tree. List any outstanding platform checks in the notes. Attach only the packages you verified, include SHA-256 checksums and explain what is included, what requires a separate build and what remains untested. The packaging workflows upload temporary artifacts to Actions. They do not publish a release.
 
 Download the published assets, verify their checksums and follow the instructions as a new user would. Update the [README](../README.md) and [installation guide](handbook/installation.md) when the downloads they reference change. Deploy the website separately. Keep deployment credentials, database files and private hosting identifiers out of the repository.
 

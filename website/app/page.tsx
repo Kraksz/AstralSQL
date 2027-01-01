@@ -1,4 +1,4 @@
-import { checksums, releaseVersion, windowsInstaller } from "@/lib/release.mjs";
+import { checksums, releaseVersion, windowsInstaller, linuxInstaller, macInstaller } from "@/lib/release.mjs";
 import SiteNavigation from "@/components/SiteNavigation";
 import {
   GitFork as Github,
@@ -47,7 +47,7 @@ export default function Home() {
         <div className="hero-content">
           <div className="release-label">
             <span />
-            THE ASTRAL WORKSPACE <i>DESKTOP BETA</i>
+            THE ASTRAL WORKSPACE <i>v{releaseVersion}</i>
             <ArrowRight size={12} />
           </div>
           <h1>
@@ -356,8 +356,8 @@ export default function Home() {
             <h2>Astral, on your terms.</h2>
           </div>
           <p>
-            Download the Windows beta, build it yourself, or explore the code.
-            Your next connection is yours to make.
+            Choose your desktop installer or explore the source code.
+            Check your download against the release checksums below.
           </p>
         </div>
         <div className="download-platforms">
@@ -368,7 +368,7 @@ export default function Home() {
             <p>
               Windows 10 / 11 · x64
               <br />
-              Native desktop beta · v{releaseVersion}
+              Native desktop · v{releaseVersion}
             </p>
             <a
               className="cta-primary"
@@ -377,36 +377,36 @@ export default function Home() {
               Download installer <ArrowDown size={16} />
             </a>
             <a className="platform-footnote" href="/docs/faq">
-              Unsigned beta · installation FAQ ↗
+              Unsigned installer · installation FAQ ↗
             </a>
           </article>
           <article className="platform-card">
-            <span className="platform-label">BUILD IT YOURSELF</span>
+            <span className="platform-label">READY TO DOWNLOAD</span>
             <Terminal size={30} />
             <h3>Linux</h3>
             <p>
-              Debian / Ubuntu and more.
+              Ubuntu 24.04 · x64
               <br />
-              Prebuilt packages not released yet.
+              GTK wizard · per-user install
             </p>
-            <a className="cta-secondary" href="/docs/install#linux">
-              Linux setup <ArrowRight size={16} />
+            <a className="cta-primary" href={linuxInstaller}>
+              Linux setup <ArrowDown size={16} />
             </a>
-            <span className="platform-footnote">Rust + system WebKit</span>
+            <a className="platform-footnote" href="/docs/install#linux">Installation guide and .deb ↗</a>
           </article>
           <article className="platform-card">
-            <span className="platform-label">BUILD IT YOURSELF</span>
+            <span className="platform-label">READY TO DOWNLOAD</span>
             <Laptop size={30} />
             <h3>macOS</h3>
             <p>
-              For Mac computers.
+              macOS 12+ · Intel and Apple silicon
               <br />
-              Signed downloads not available yet.
+              Universal package · unsigned
             </p>
-            <a className="cta-secondary" href="/docs/install#macos">
-              Mac setup <ArrowRight size={16} />
+            <a className="cta-primary" href={macInstaller}>
+              Mac setup <ArrowDown size={16} />
             </a>
-            <span className="platform-footnote">Build on your Mac</span>
+            <a className="platform-footnote" href="/docs/install#macos">Notarization and setup ↗</a>
           </article>
           <article className="platform-card">
             <span className="platform-label">OPEN SOURCE</span>

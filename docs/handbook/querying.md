@@ -85,8 +85,7 @@ clears the filter for that result. CSV and JSON include all returned rows by def
 For example, filter **Orders by status** by `shipped`. The grid shows one row.
 Open **Export** to check how many rows the file will contain.
 
-- In the source build, the footer shows **1 of 3 rows**. Check **Matching rows only** to save the one shipped row. The option appears when a filter hides rows. With no matches, checking it disables CSV and JSON. Closing the menu resets the choice.
-- In the 0.1.9 downloads, use a SQL `WHERE` clause and run the query again to export a subset.
+The footer shows **1 of 3 rows**. Check **Matching rows only** to save the one shipped row. The option appears when a filter hides rows. With no matches, checking it disables CSV and JSON. Closing the menu resets the choice.
 
 Both formats use the original query order. Sorting the grid leaves that order
 unchanged. Only loaded rows can be exported. Increase the row limit and rerun
