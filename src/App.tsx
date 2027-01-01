@@ -45,6 +45,7 @@ import CommandPalette, {
   type PaletteAction,
 } from "./components/command/CommandPalette";
 import SqlEditor from "./components/editor/SqlEditor";
+import { ExportMenu } from "./components/grid/ExportMenu";
 import VirtualTable from "./components/grid/VirtualTable";
 import RelationshipViewer from "./components/schema/RelationshipViewer";
 import AstralWaveCanvas from "./components/canvas/AstralWaveCanvas";
@@ -70,7 +71,7 @@ import {
   importSqlScript,
 } from "./components/editor/queryRunner";
 import {
-  exportRowSummary,
+  matchingRowIndices,
   exportToCsv,
   exportToJson,
 } from "./components/grid/exportUtils";
@@ -194,10 +195,13 @@ export default function App() {
   const contextKey = queryContext(connectionId, current.id);
   const querySearch = queryViews[contextKey]?.filter ?? "";
   const result = queryViews[contextKey]?.result ?? null;
-  const exportSummary = useMemo(
-    () => (exportOpen && result ? exportRowSummary(result, querySearch) : null),
-    [exportOpen, result, querySearch],
+  const matches = useMemo(
+    () => (result ? matchingRowIndices(result.rows, querySearch) : null),
+    [result, querySearch],
   );
+  useEffect(() => {
+    setExportOpen(false);
+  }, [contextKey, result]);
   useEffect(() => {
     if (!exportOpen) return;
     const dismissOutside = (event: Event) => {
@@ -626,12 +630,15 @@ export default function App() {
     const tabId = newTab(sql, table.name);
     void execute(sql, tabId);
   }
-  function exportResult(type: "csv" | "json") {
-    if (!result) return;
-    if (type === "csv") exportToCsv(result);
-    else exportToJson(result);
+  function exportResult(type: "csv" | "json", data: QueryResult) {
+    if (type === "csv") exportToCsv(data);
+    else exportToJson(data);
     setExportOpen(false);
-    setToast("Results exported.");
+    exportButton.current?.focus();
+    const count = data.rows.length;
+    setToast(
+      `Exported ${count.toLocaleString()} ${count === 1 ? "row" : "rows"} as ${type.toUpperCase()}.`,
+    );
   }
   function dismissError() {
     setError("");
@@ -1175,6 +1182,7 @@ export default function App() {
                         <label className="row-filter">
                           <Filter size={14} />
                           <input
+                            type="search"
                             value={querySearch}
                             onChange={(e) => {
                               const filter = e.target.value;
@@ -1232,59 +1240,21 @@ export default function App() {
                               <ChevronDown size={12} />
                             </button>
                             {exportOpen && (
-                              <div
-                                className="export-menu"
-                                id="export-options"
-                                role="group"
-                                aria-label="Export options"
-                              >
-                                {exportSummary && (
-                                  <div
-                                    id="export-row-summary"
-                                    className="export-menu-note"
-                                    role="note"
-                                  >
-                                    <strong>{exportSummary.label}</strong>
-                                    {exportSummary.detail && (
-                                      <span>{exportSummary.detail}</span>
-                                    )}
-                                  </div>
-                                )}
-                                <button
-                                  aria-describedby={
-                                    exportSummary
-                                      ? "export-row-summary"
-                                      : undefined
-                                  }
-                                  disabled={!result}
-                                  onClick={() => exportResult("csv")}
-                                >
-                                  Export as CSV
-                                </button>
-                                <button
-                                  aria-describedby={
-                                    exportSummary
-                                      ? "export-row-summary"
-                                      : undefined
-                                  }
-                                  disabled={!result}
-                                  onClick={() => exportResult("json")}
-                                >
-                                  Export as JSON
-                                </button>
-                                {!desktop && (
-                                  <button
-                                    onClick={() => {
-                                      setExportOpen(false);
-                                      void downloadDatabase(connectionId).catch(
-                                        (e) => setToast(String(e)),
-                                      );
-                                    }}
-                                  >
-                                    Backup SQLite file
-                                  </button>
-                                )}
-                              </div>
+                              <ExportMenu
+                                result={result}
+                                matches={matches}
+                                onExport={exportResult}
+                                onBackup={
+                                  desktop
+                                    ? undefined
+                                    : () => {
+                                        setExportOpen(false);
+                                        void downloadDatabase(
+                                          connectionId,
+                                        ).catch((e) => setToast(String(e)));
+                                      }
+                                }
+                              />
                             )}
                           </div>
                         </div>
@@ -1298,7 +1268,7 @@ export default function App() {
                         <VirtualTable
                           key={contextKey}
                           result={result}
-                          filter={querySearch}
+                          matches={matches}
                           onDeleteRow={rowsDeletable ? deleteRow : undefined}
                         />
                       ) : (
@@ -1367,7 +1337,13 @@ export default function App() {
                     {result?.truncated && (
                       <span className="truncate-note">Row limit reached</span>
                     )}
-                    <span>{result?.rows.length || 0} rows</span>
+                    <span role="status" aria-atomic="true">
+                      {resultView === "data" && matches !== null
+                        ? `${matches.length} of `
+                        : ""}
+                      {result?.rows.length ?? 0}{" "}
+                      {result?.rows.length === 1 ? "row" : "rows"}
+                    </span>
                     <span className="muted-separator">·</span>
                     <span>{result?.columns.length || 0} columns</span>
                   </div>

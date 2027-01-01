@@ -81,12 +81,17 @@ Private windows or clearing site data can remove saved work.
 ## Results
 
 Each connection and tab has its own result filter. Running a successful query
-clears the filter for that result. CSV and JSON exports include all returned
-rows, even when a filter hides some of them. For example, filter the three
-**Orders by status** rows by `shipped`. The grid shows one row and the export
-contains three. Open **Export** to check this count.
-Use a SQL `WHERE` clause to limit which rows you export. Increase the result
-cap and rerun if needed.
+clears the filter for that result. CSV and JSON include all returned rows by default.
+For example, filter **Orders by status** by `shipped`. The grid shows one row.
+Open **Export** to check how many rows the file will contain.
+
+- In the source build, the footer shows **1 of 3 rows**. Check **Matching rows only** to save the one shipped row. The option appears when a filter hides rows. With no matches, checking it disables CSV and JSON. Closing the menu resets the choice.
+- In the 0.1.9 downloads, use a SQL `WHERE` clause and run the query again to export a subset.
+
+Both formats use the original query order. Sorting the grid leaves that order
+unchanged. Only loaded rows can be exported. Increase the row limit and rerun
+the query if needed. A SQLite backup always includes the full database.
+
 Browser downloads can require permission. Interactive transactions are not
 implemented; use SQL for data changes other than deleting a row.
 

@@ -9,6 +9,7 @@ import {
 } from "../src/lib/sqliteEngine";
 import {
   exportRowSummary,
+  matchingRowIndices,
   toCsv,
   toJson,
 } from "../src/components/grid/exportUtils";
@@ -335,7 +336,10 @@ describe("portable result exports", () => {
     };
 
     // Empty filter
-    const unfiltered = exportRowSummary(grouped, "");
+    const unfiltered = exportRowSummary(
+      grouped,
+      matchingRowIndices(grouped.rows, ""),
+    );
     expect(unfiltered).toEqual({
       totalRows: 3,
       visibleRows: 3,
@@ -346,7 +350,10 @@ describe("portable result exports", () => {
     });
 
     // One match (repro from #2)
-    const oneMatch = exportRowSummary(grouped, "shipped");
+    const oneMatch = exportRowSummary(
+      grouped,
+      matchingRowIndices(grouped.rows, "shipped"),
+    );
     expect(oneMatch).toEqual({
       totalRows: 3,
       visibleRows: 1,
@@ -357,7 +364,10 @@ describe("portable result exports", () => {
     });
 
     // No matches
-    const noMatch = exportRowSummary(grouped, "cancelled");
+    const noMatch = exportRowSummary(
+      grouped,
+      matchingRowIndices(grouped.rows, "cancelled"),
+    );
     expect(noMatch).toEqual({
       totalRows: 3,
       visibleRows: 0,
@@ -370,7 +380,7 @@ describe("portable result exports", () => {
     // Truncated query still reports the number of returned rows
     const truncated = exportRowSummary(
       { ...grouped, truncated: true },
-      "processing",
+      matchingRowIndices(grouped.rows, "processing"),
     );
     expect(truncated.totalRows).toBe(3);
     expect(truncated.visibleRows).toBe(1);
@@ -386,15 +396,21 @@ describe("portable result exports", () => {
       elapsedMs: 1,
       truncated: false,
     };
-    expect(exportRowSummary(result, " BLUE ").detail).toBe(
-      "Showing 1. The file includes 1 hidden row.",
-    );
-    expect(exportRowSummary({ ...result, rows: [] }, "red")).toMatchObject({
+    expect(
+      exportRowSummary(result, matchingRowIndices(result.rows, " BLUE "))
+        .detail,
+    ).toBe("Showing 1. The file includes 1 hidden row.");
+    expect(
+      exportRowSummary({ ...result, rows: [] }, matchingRowIndices([], "red")),
+    ).toMatchObject({
       label: "Exports 0 rows",
       detail: null,
     });
     expect(
-      exportRowSummary({ ...result, rows: [["Blue"]] }, " "),
+      exportRowSummary(
+        { ...result, rows: [["Blue"]] },
+        matchingRowIndices([["Blue"]], " "),
+      ),
     ).toMatchObject({
       label: "Exports 1 row",
       filterActive: false,
