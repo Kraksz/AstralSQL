@@ -1,4 +1,14 @@
-# Release verification — 0.1.9 beta
+# Release verification
+
+## 0.2.0 installer checks
+
+This regular GitHub release ships without trusted publisher signing. The checks
+below run on hosted runners. Record the results and remaining gaps in the release notes.
+
+- Windows x64 opens the NSIS wizard, tests a fresh install and an upgrade from 0.1.9, checks the app window and uninstalls.
+- Ubuntu 24.04 x64 exercises the wizard, cancellation, update, conflict protection, launch and removal. It installs and removes the separate Debian package.
+- macOS builds a universal Installer package, checks the wizard resources, installs into Applications, verifies both CPU slices and launches on the runner architecture.
+- For every published file, compare the SHA-256 digest after downloading it again. Test the extracted browser ZIP with a fresh profile.
 
 ## 0.1.9 scope
 
@@ -42,11 +52,11 @@ The records below describe earlier builds.
 
 Earlier database validation on September 10–11, 2026: 59 frontend tests and 15 native core/SQLite tests passed. Separate live MySQL, MariaDB, and PostgreSQL integration checks passed. Both npm production dependency audits reported zero known vulnerabilities. Native OS-vault tests were run in an earlier beta, not repeated for this UI-only release.
 
-## Gates before a stable release
+## Outstanding platform and production checks
 
 - [ ] Trusted Windows publisher signing and installer verification.
 - [ ] Clean-machine installation, upgrade, and uninstall checks on supported Windows versions.
-- [ ] macOS and Linux desktop packaging and UI verification.
+- [ ] Developer ID signing and notarization, physical Intel and Apple silicon Macs, and additional Linux distributions.
 - [ ] Measured startup, frame rate, and total process-tree memory on named hardware.
 - [ ] External TLS, SSH tunnel, and real hosting configuration validation by the server owner.
 - [x] First GitHub Actions runs in the published repository (commit `614bfb6`: frontend/site, native Windows/Linux, and all three disposable database jobs passed).
@@ -54,7 +64,7 @@ Earlier database validation on September 10–11, 2026: 59 frontend tests and 15
 Built-in SSH management, interactive transactions, and in-grid editing other than
 deleting a row by its primary key are not implemented. SQL script execution is not
 cross-engine dump conversion.
-Publish a clearly labelled beta until the stable-release gates are completed.
+The 0.2.0 release changes the previous beta-only publication policy. These open checks still limit production qualification.
 
 ## 0.1.5 UI and docs verification
 

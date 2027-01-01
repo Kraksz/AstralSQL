@@ -8,12 +8,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe"><img alt="Download the unsigned Windows x64 beta" src="https://img.shields.io/badge/Windows_x64-0.1.9_beta-1674ba?style=for-the-badge"></a>
-  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/astral-sql-playground-0.1.9.zip"><img alt="Download the browser playground ZIP" src="https://img.shields.io/badge/Browser_playground-ZIP-008375?style=for-the-badge"></a>
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-windows-x64-setup.exe"><img alt="Download the Windows x64 setup" src="https://img.shields.io/badge/Windows_x64-0.2.0-1674ba?style=for-the-badge"></a>
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-macos-universal.pkg"><img alt="Download macOS universal setup" src="https://img.shields.io/badge/macOS-Universal-495567?style=for-the-badge"></a>
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-linux-x64-setup.tar.gz"><img alt="Download Linux x64 setup" src="https://img.shields.io/badge/Linux_x64-Setup-8b5a16?style=for-the-badge"></a>
+  <a href="https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/astral-sql-playground-0.2.0.zip"><img alt="Download the browser playground ZIP" src="https://img.shields.io/badge/Browser_playground-ZIP-008375?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kraksz/AstralSQL/releases/tag/v0.1.9"><strong>Release notes</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Kraksz/AstralSQL/releases/tag/v0.2.0"><strong>Release notes</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="docs/handbook/README.md">Handbook</a> &nbsp;·&nbsp;
   <a href="https://github.com/Kraksz/AstralSQL/wiki">Wiki</a> &nbsp;·&nbsp;
@@ -34,19 +36,35 @@
 
 ### Windows desktop
 
-Download the [Windows x64 installer](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/Astral-SQL-0.1.9-windows-x64-setup.exe) for Windows 10 or 11 with WebView2. This beta is **unsigned**. Compare the SHA-256 hash with the entry for the same filename in [SHA256SUMS.txt](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/SHA256SUMS.txt). In PowerShell, run this from your downloads folder.
+Download the [Windows x64 installer](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-windows-x64-setup.exe) for Windows 10 or 11 with WebView2. The installer is **unsigned**. Compare the SHA-256 hash with the entry for the same filename in [SHA256SUMS.txt](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/SHA256SUMS.txt). In PowerShell, run this from your downloads folder.
 
 ```powershell
-Get-FileHash .\Astral-SQL-0.1.9-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Astral-SQL-0.2.0-windows-x64-setup.exe -Algorithm SHA256
 ```
 
-Open Astral SQL and try **Astral playground**, open a SQLite file or [connect to a database server](docs/handbook/connections.md). The desktop app runs without Node.js.
+Run setup and choose the installation folder. Open Astral SQL and try **Astral playground**, open a SQLite file or [connect to a database server](docs/handbook/connections.md). The desktop app runs without Node.js.
+
+### macOS desktop
+
+Open the [universal Installer package](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-macos-universal.pkg) on macOS 12 or later. Follow the prompts to install Astral SQL in **Applications**. The app includes Intel and Apple silicon binaries. The package is unsigned and the app is not notarized. macOS may block it. Keep system protections enabled and use the [source build](docs/handbook/installation.md#macos) if needed.
+
+### Linux desktop
+
+On Ubuntu 24.04 x64, download the [graphical setup archive](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-linux-x64-setup.tar.gz). Extract it, then run the wizard as your desktop user. It needs Python 3, GTK 3 with PyGObject, and WebKitGTK 4.1.
+
+```sh
+tar -xzf Astral-SQL-0.2.0-linux-x64-setup.tar.gz
+cd Astral-SQL-0.2.0-linux-x64-setup
+./setup
+```
+
+For system-wide installation with dependency resolution, use the [Debian package](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/Astral-SQL-0.2.0-linux-amd64.deb) instead. See [installation and removal](docs/handbook/installation.md#linux) for instructions.
 
 ### Browser playground
 
 Explore 100 sample orders with the built-in SQLite engine. You need **Node.js 24** to serve the browser app locally. The ZIP includes the app, fonts and database engine.
 
-1. Download the [browser playground ZIP](https://github.com/Kraksz/AstralSQL/releases/download/v0.1.9/astral-sql-playground-0.1.9.zip). Its hash is in the same checksum file as the Windows installer.
+1. Download the [browser playground ZIP](https://github.com/Kraksz/AstralSQL/releases/download/v0.2.0/astral-sql-playground-0.2.0.zip). Its hash is in the same checksum file as the Windows installer.
 2. Extract the whole archive. Open a terminal in the folder containing `start.mjs` and run `node start.mjs`.
 3. Open [127.0.0.1:1420](http://127.0.0.1:1420/) and select **Astral playground**. To stop the local server later, press **Ctrl+C** in the terminal.
 
@@ -88,7 +106,7 @@ Change `HAVING COUNT(*) >= 2` to `HAVING COUNT(*) >= 3` and run it again. Only *
 | **SQLite** | Explore the sample data or import a copy of a file up to 128 MiB. | Open a database file directly on disk. |
 | **Server connections** | SQLite only. | Connect directly to PostgreSQL, MySQL or MariaDB. [Configure a connection](docs/handbook/connections.md). |
 | **Storage** | Changes stay in this browser profile and site origin. Export a backup to keep a file. | Writes go to the selected database. Saved passwords use the OS credential vault when requested. |
-| **Getting started** | [Use the ZIP](#quick-start) or [run the source](#run-the-workspace). | [Install on Windows](#windows-desktop) or [build from source](#run-the-native-desktop-app). |
+| **Getting started** | [Use the ZIP](#quick-start) or [run the source](#run-the-workspace). | [Choose a desktop installer](#quick-start) or [build from source](#run-the-native-desktop-app). |
 
 ### Faster schema loading on desktop
 
@@ -104,7 +122,7 @@ In [local benchmarks with simulated network delay](https://github.com/Kraksz/Ast
 - **Move data.** Export result sets as CSV or JSON, save a SQLite backup or [review a SQL script](docs/handbook/querying.md#sql-files) before importing it.
 
 > [!TIP]
-> In **Orders by status**, filter by `shipped` and open **Export**. The default CSV or JSON contains all three rows. In the [source build](#run-the-workspace), check **Matching rows only** to save just the shipped row. In v0.1.9, add a `WHERE` clause and run the query again to export a subset.
+> In **Orders by status**, filter by `shipped` and open **Export**. The default CSV or JSON contains all three rows. Check **Matching rows only** to save just the shipped row.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
@@ -155,7 +173,7 @@ npm run build
 npm run release:check
 ```
 
-The [development guide](docs/development.md) covers Rust checks, the website and isolated database tests. The [release guide](docs/github-release.md) covers beta packaging and publication.
+The [development guide](docs/development.md) covers Rust checks, the website and isolated database tests. The [release guide](docs/github-release.md) covers installer packaging and publication.
 
 ## Contribute
 

@@ -1,6 +1,7 @@
-name: Build Linux and macOS beta artifacts
+name: Build Linux and macOS installers
 on:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -9,15 +10,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            bundles: deb,appimage
-            artifact: linux-x64
+          - os: ubuntu-24.04
+            platform: linux-x64
           - os: macos-latest
-            bundles: dmg
-            artifact: macos
+            platform: macos-universal
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -25,17 +27,72 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux prerequisites
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev libdbus-1-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev libdbus-1-dev pkg-config python3-gi gir1.2-gtk-3.0 xvfb xauth xdotool dbus-x11 desktop-file-utils
       - run: npm ci
-      - run: npm test
       - run: npm run release:check
-      - run: npm run desktop:build -- --bundles ${{ matrix.bundles }}
+      - name: Build universal macOS Installer package
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run desktop:build -- --target universal-apple-darwin --bundles app --ci
+          bash scripts/setup/package-macos.sh
+      - name: Verify the Mac installer, installed app and both architectures
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          pkgutil --expand packages/*.pkg "$RUNNER_TEMP/expanded"
+          for file in Welcome.txt License.txt Finish.txt; do
+            grep -q "$file" "$RUNNER_TEMP/expanded/Distribution"
+            test -s "$RUNNER_TEMP/expanded/Resources/$file"
+          done
+          sudo installer -pkg packages/*.pkg -target /
+          app="/Applications/Astral SQL.app"
+          bin="$app/Contents/MacOS/astral-sql"
+          codesign --verify --deep --strict "$app"
+          lipo "$bin" -verify_arch x86_64 arm64
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
+          "$bin" &
+          pid=$!
+          sleep 10
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || true
+      - name: Build Linux setup and Debian package
+        if: runner.os == 'Linux'
+        run: |
+          npm run desktop:build -- --bundles deb --ci
+          bash scripts/setup/package-linux.sh
+      - name: Check graphical setup, upgrade, launch and removal
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          tar -xzf packages/*.tar.gz -C "$RUNNER_TEMP"
+          setup=$(echo "$RUNNER_TEMP"/Astral-SQL-*-setup/setup)
+          LANG=C.UTF-8 xvfb-run -a /usr/bin/python3 scripts/setup/test-linux.py "$setup"
+          export HOME="$RUNNER_TEMP/desktop-user"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          "$setup" --yes
+          dbus-run-session -- xvfb-run -a bash -ec '
+            "$HOME/.local/opt/astral-sql/astral-sql" &
+            pid=$!
+            timeout 45 xdotool search --sync --onlyvisible --name "Astral SQL"
+            sleep 5
+            kill "$pid"
+            wait "$pid" || true
+          '
+          "$HOME/.local/opt/astral-sql/setup" --uninstall --yes
+          test ! -e "$HOME/.local/opt/astral-sql"
+          sudo apt-get install -y ./packages/*.deb
+          cmp /usr/bin/astral-sql target/release/astral-sql
+          sudo apt-get remove -y "$(dpkg-deb -f packages/*.deb Package)"
+          test ! -e /usr/bin/astral-sql
       - uses: actions/upload-artifact@v4
         with:
-          name: astral-sql-${{ matrix.artifact }}-unsigned-beta
-          path: |
-            target/release/bundle/deb/*.deb
-            target/release/bundle/appimage/*.AppImage
-            target/release/bundle/dmg/*.dmg
+          name: astral-sql-${{ matrix.platform }}
+          path: packages/*
           if-no-files-found: error
           retention-days: 14

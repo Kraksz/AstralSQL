@@ -1495,7 +1495,7 @@ export default function App() {
           <ShieldCheck size={12} />
           {desktop ? "Native Rust runtime" : "Local SQLite · Browser preview"}
           <span className="statusbar-divider" />
-          <span>v0.1.9</span>
+          <span>v0.2.0</span>
           <Sparkles size={12} />
         </div>
       </footer>

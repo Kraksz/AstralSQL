@@ -1,7 +1,7 @@
 # Security
 
-Astral SQL is a beta database client. The latest beta is the supported development
-version; older versions may not receive fixes independently.
+The latest regular release of Astral SQL receives security fixes. Older versions
+may not receive fixes independently.
 
 Use [GitHub's private vulnerability report form](https://github.com/Kraksz/AstralSQL/security/advisories/new)
 for security issues. You can also find it under **Security → Report a vulnerability**.
