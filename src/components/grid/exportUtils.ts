@@ -76,11 +76,29 @@ export function exportToJson(
   download(toJson(result), filename, "application/json;charset=utf-8");
 }
 
-export function rowMatchesFilter(cells: unknown[], search: string): boolean {
-  return (
-    !search ||
-    cells.some((cell) => formatCell(cell).toLowerCase().includes(search))
-  );
+/** null means no active filter. Keep query indices so row actions stay on the original records. */
+export function matchingRowIndices(
+  rows: QueryResult["rows"],
+  filter: string,
+): number[] | null {
+  const search = filter.trim().toLowerCase();
+  if (!search) return null;
+  const matches: number[] = [];
+  rows.forEach((cells, index) => {
+    if (cells.some((cell) => formatCell(cell).toLowerCase().includes(search))) {
+      matches.push(index);
+    }
+  });
+  return matches;
+}
+
+export function rowsForExport(
+  result: QueryResult,
+  matches: readonly number[] | null,
+  matchingOnly: boolean,
+): QueryResult {
+  if (!matchingOnly || !matches) return result;
+  return { ...result, rows: matches.map((index) => result.rows[index]) };
 }
 
 export interface ExportRowSummary {
@@ -94,17 +112,12 @@ export interface ExportRowSummary {
 
 export function exportRowSummary(
   result: QueryResult,
-  filter: string,
+  matches: readonly number[] | null,
+  matchingOnly = false,
 ): ExportRowSummary {
   const totalRows = result.rows.length;
-  const search = filter.trim().toLowerCase();
-  const filterActive = search.length > 0;
-  const visibleRows = filterActive
-    ? result.rows.reduce(
-        (count, cells) => count + (rowMatchesFilter(cells, search) ? 1 : 0),
-        0,
-      )
-    : totalRows;
+  const filterActive = matches !== null;
+  const visibleRows = matches?.length ?? totalRows;
   const hiddenRows = Math.max(0, totalRows - visibleRows);
   const rowWord = totalRows === 1 ? "row" : "rows";
 
@@ -118,6 +131,20 @@ export function exportRowSummary(
       filterActive,
       label: `Exports ${formatCount(totalRows)} ${rowWord}`,
       detail: null,
+    };
+  }
+
+  if (matchingOnly && hiddenRows > 0) {
+    return {
+      totalRows,
+      visibleRows,
+      hiddenRows,
+      filterActive,
+      label: `Exports ${formatCount(visibleRows)} matching ${visibleRows === 1 ? "row" : "rows"}`,
+      detail:
+        visibleRows === 0
+          ? "Change the filter to include rows."
+          : `Excludes ${formatCount(hiddenRows)} hidden ${hiddenRows === 1 ? "row" : "rows"}.`,
     };
   }
 

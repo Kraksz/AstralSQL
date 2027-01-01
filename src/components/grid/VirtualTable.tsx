@@ -11,11 +11,11 @@ import {
   Trash2,
 } from "lucide-react";
 import type { QueryResult } from "../../lib/types";
-import { formatCell, rowMatchesFilter } from "./exportUtils";
+import { formatCell } from "./exportUtils";
 
 export interface VirtualTableProps {
   result: QueryResult;
-  filter?: string;
+  matches: readonly number[] | null;
   /** Receives the row's index in `result.rows`; omit when rows cannot be deleted. */
   onDeleteRow?: (rowIndex: number) => void;
 }
@@ -30,44 +30,50 @@ function columnWidth(name: string): number {
   return Math.max(142, name.length * 9 + 56);
 }
 
+// Reuse a single collator for a sort instead of constructing one per comparison.
+const naturalOrder = new Intl.Collator(undefined, { numeric: true });
+
+type GridSort = { index: number; descending: boolean } | null;
+
+export function orderedRowIndices(
+  rows: QueryResult["rows"],
+  matches: readonly number[] | null,
+  sort: GridSort,
+): readonly number[] {
+  if (!sort && matches) return matches;
+  const indices = matches ? [...matches] : Array.from(rows.keys());
+  if (!sort) return indices;
+  return indices.sort((left, right) => {
+    const a = rows[left][sort.index];
+    const b = rows[right][sort.index];
+    const compare =
+      a == null
+        ? b == null
+          ? 0
+          : -1
+        : b == null
+          ? 1
+          : typeof a === "number" && typeof b === "number"
+            ? a - b
+            : naturalOrder.compare(formatCell(a), formatCell(b));
+    return sort.descending ? -compare : compare;
+  });
+}
+
 export function VirtualTable({
   result,
-  filter = "",
+  matches,
   onDeleteRow,
 }: VirtualTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableId = useId();
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [copiedCell, setCopiedCell] = useState<string | null>(null);
-  const [sort, setSort] = useState<{
-    index: number;
-    descending: boolean;
-  } | null>(null);
-  const rows = useMemo(() => {
-    const search = filter.trim().toLowerCase();
-    const matching = result.rows
-      .map((cells, index) => ({ cells, index }))
-      .filter((row) => rowMatchesFilter(row.cells, search));
-    if (sort)
-      matching.sort((left, right) => {
-        const a = left.cells[sort.index];
-        const b = right.cells[sort.index];
-        const compare =
-          a === b
-            ? 0
-            : a == null
-              ? -1
-              : b == null
-                ? 1
-                : typeof a === "number" && typeof b === "number"
-                  ? a - b
-                  : formatCell(a).localeCompare(formatCell(b), undefined, {
-                      numeric: true,
-                    });
-        return sort.descending ? -compare : compare;
-      });
-    return matching;
-  }, [result.rows, filter, sort]);
+  const [sort, setSort] = useState<GridSort>(null);
+  const rows = useMemo(
+    () => orderedRowIndices(result.rows, matches, sort),
+    [result.rows, matches, sort],
+  );
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -201,14 +207,14 @@ export function VirtualTable({
           }}
         >
           {virtualizer.getVirtualItems().map((virtualRow) => {
-            const row = rows[virtualRow.index];
+            const rowIndex = rows[virtualRow.index];
             return (
               <div
                 className="data-grid-row"
                 role="row"
                 aria-rowindex={virtualRow.index + 2}
-                data-row-index={row.index}
-                key={row.index}
+                data-row-index={rowIndex}
+                key={rowIndex}
                 style={{
                   gridTemplateColumns,
                   height: virtualRow.size,
@@ -218,21 +224,21 @@ export function VirtualTable({
                 }}
               >
                 <div className="data-grid-cell row-index" role="cell">
-                  <span className="row-number">{row.index + 1}</span>
+                  <span className="row-number">{rowIndex + 1}</span>
                   {onDeleteRow && (
                     <button
                       className="row-delete"
-                      aria-label={`Delete row ${row.index + 1}`}
+                      aria-label={`Delete row ${rowIndex + 1}`}
                       title="Delete this row"
-                      onClick={() => onDeleteRow(row.index)}
+                      onClick={() => onDeleteRow(rowIndex)}
                     >
                       <Trash2 size={13} />
                     </button>
                   )}
                 </div>
-                {row.cells.map((value, columnIndex) => {
+                {result.rows[rowIndex].map((value, columnIndex) => {
                   const column = result.columns[columnIndex];
-                  const id = `${row.index}:${columnIndex}`;
+                  const id = `${rowIndex}:${columnIndex}`;
                   const isNull = value === null || value === undefined;
                   const isBadge =
                     column.name === "plan" || column.name === "status";
@@ -282,7 +288,7 @@ export function VirtualTable({
                           result.columns.length - 1,
                           Math.max(0, columnIndex + direction[1]),
                         );
-                        const nextCell = `${rows[nextRow].index}:${nextColumn}`;
+                        const nextCell = `${rows[nextRow]}:${nextColumn}`;
                         setSelectedCell(nextCell);
                         virtualizer.scrollToIndex(nextRow, { align: "auto" });
                         requestAnimationFrame(() =>

@@ -104,7 +104,7 @@ In [local benchmarks with simulated network delay](https://github.com/Kraksz/Ast
 - **Move data.** Export result sets as CSV or JSON, save a SQLite backup or [review a SQL script](docs/handbook/querying.md#sql-files) before importing it.
 
 > [!TIP]
-> The grid filter only changes what you see. **CSV and JSON include all returned rows**, even hidden ones. Open **Export** to check how many rows the file will contain. To export a subset, add a `WHERE` clause and run the query again.
+> In **Orders by status**, filter by `shipped` and open **Export**. The default CSV or JSON contains all three rows. In the [source build](#run-the-workspace), check **Matching rows only** to save just the shipped row. In v0.1.9, add a `WHERE` clause and run the query again to export a subset.
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |

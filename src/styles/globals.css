@@ -936,7 +936,9 @@ kbd {
   position: absolute;
   right: 0;
   top: 28px;
-  width: min(230px, calc(100vw - 24px));
+  width: min(246px, calc(100vw - 24px));
+  max-height: min(300px, 45vh);
+  overflow-y: auto;
   background: #132237;
   border: 1px solid #33536c;
   padding: 5px;
@@ -960,6 +962,24 @@ kbd {
 .export-menu-note strong {
   color: #e6f2ff;
   font-weight: 600;
+}
+.export-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  color: #d3e6f5;
+  font-size: 11px;
+  cursor: pointer;
+}
+.export-scope input {
+  margin: 0;
+  accent-color: var(--sky-primary);
+}
+.export-scope:has(:checked) {
+  background: #103750;
+  border-radius: 4px;
+  color: #a7e6ff;
 }
 .export-menu button {
   display: block;
