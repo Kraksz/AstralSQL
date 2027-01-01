@@ -12,7 +12,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux-x64
-          - os: macos-latest
+          - os: macos-15
             platform: macos-universal
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -76,18 +76,25 @@ jobs:
           export HOME="$RUNNER_TEMP/desktop-user"
           export XDG_DATA_HOME="$HOME/.local/share"
           "$setup" --yes
-          dbus-run-session -- xvfb-run -a bash -ec '
-            "$HOME/.local/opt/astral-sql/astral-sql" &
-            pid=$!
-            timeout 45 xdotool search --sync --onlyvisible --name "Astral SQL"
-            sleep 5
-            kill "$pid"
-            wait "$pid" || true
-          '
+          function check_window {
+            xvfb-run -a dbus-run-session -- bash -ec '
+              "$1" &
+              pid=$!
+              timeout 45 xdotool search --sync --onlyvisible --name "Astral SQL"
+              sleep 5
+              kill "$pid"
+              wait "$pid" || true
+            ' bash "$1"
+          }
+          cmp "$HOME/.local/opt/astral-sql/astral-sql" target/release/astral-sql
+          check_window "$HOME/.local/opt/astral-sql/astral-sql"
           "$HOME/.local/opt/astral-sql/setup" --uninstall --yes
           test ! -e "$HOME/.local/opt/astral-sql"
           sudo apt-get install -y ./packages/*.deb
-          cmp /usr/bin/astral-sql target/release/astral-sql
+          # Tauri embeds a package-type marker in the Debian binary.
+          dpkg-deb -x packages/*.deb "$RUNNER_TEMP/deb-payload"
+          cmp /usr/bin/astral-sql "$RUNNER_TEMP/deb-payload/usr/bin/astral-sql"
+          check_window /usr/bin/astral-sql
           sudo apt-get remove -y "$(dpkg-deb -f packages/*.deb Package)"
           test ! -e /usr/bin/astral-sql
       - uses: actions/upload-artifact@v4
