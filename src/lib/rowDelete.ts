@@ -1,3 +1,4 @@
+import { identifierName } from "./schemaExplorer";
 import { quoteIdentifier } from "./dropTables";
 import type { Driver, QueryResult, TableInfo } from "./types";
 
@@ -16,13 +17,6 @@ const UNSAFE =
   /\b(join|union|intersect|except|group\s+by|having|distinct|into|window)\b/i;
 
 const isMySql = (driver: Driver) => driver === "mysql" || driver === "mariadb";
-
-function unquote(identifier: string): string {
-  const quote = identifier[0];
-  return quote === "`" || quote === '"'
-    ? identifier.slice(1, -1).replaceAll(quote + quote, quote)
-    : identifier;
-}
 
 function stripComments(sql: string): string {
   return sql
@@ -55,6 +49,12 @@ export function resolveRowTarget(
   tables: TableInfo[],
   driver: Driver,
 ): RowTarget | string {
+  if (
+    (sql.match(/"(?:[^"]|"")*"|`(?:[^`]|``)*`/g) ?? []).some((part) =>
+      /--|\/\*/.test(part),
+    )
+  )
+    return "Use a DELETE query for identifiers that contain comment delimiters.";
   const text = stripComments(sql);
   const match = SINGLE_TABLE.exec(text);
   if (!match || UNSAFE.test(text))
@@ -65,12 +65,21 @@ export function resolveRowTarget(
     !list.split(",").every((item) => PLAIN_COLUMN.test(item.trim()))
   )
     return "Deleting rows here needs * or plain column names in the SELECT, so every value comes straight from the table.";
-  const schema = match[3] ? unquote(match[2]) : undefined;
-  const name = unquote(match[3] ?? match[2]);
+  // PostgreSQL folds unquoted identifiers and treats quoted ones as exact.
+  // Choosing a case-insensitive fallback here could delete from another table.
+  const schema = match[3] ? identifierName(match[2], driver) : undefined;
+  const name = identifierName(match[3] ?? match[2], driver);
+  if (
+    driver === "postgres" &&
+    !schema &&
+    tables.filter((t) => t.name === name).length > 1
+  )
+    return "More than one schema contains this table. Run a schema-qualified SELECT before deleting a row.";
   const table = pick(
     tables,
     (item) => item.name === name && (!schema || item.schema === schema),
     (item) =>
+      driver !== "postgres" &&
       item.name.toLowerCase() === name.toLowerCase() &&
       (!schema || item.schema?.toLowerCase() === schema.toLowerCase()),
   );
@@ -82,11 +91,12 @@ export function resolveRowTarget(
   const names = result.columns.map((column) => column.name);
   const keys: RowTarget["keys"] = [];
   for (const column of primary) {
-    const index = names.includes(column.name)
-      ? names.indexOf(column.name)
-      : names.findIndex(
-          (item) => item.toLowerCase() === column.name.toLowerCase(),
-        );
+    const index =
+      driver === "postgres" || names.includes(column.name)
+        ? names.indexOf(column.name)
+        : names.findIndex(
+            (item) => item.toLowerCase() === column.name.toLowerCase(),
+          );
     if (index < 0)
       return `Include the key column${primary.length > 1 ? "s" : ""} ${primary.map((item) => item.name).join(", ")} in the SELECT to delete rows here.`;
     keys.push({

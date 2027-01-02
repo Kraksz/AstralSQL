@@ -127,6 +127,71 @@ async fn network_database_round_trip() {
         assert_eq!(after.columns.len(), 3);
         assert_eq!(after.columns[2].name, "fresh_name");
     }
+    if driver == Driver::Postgres {
+        // The two names match, but the keys and column lists belong to different schemas.
+        let other = format!("astral_other_{suffix}");
+        state
+            .import_script(
+                &info.id,
+                &format!(
+                    r#"
+            CREATE SCHEMA "{other}";
+            CREATE TABLE "{other}"."{child}" (
+                group_id INT, member_id INT, parent_id INT REFERENCES public."{parent}"(id),
+                "optional.note" TEXT, PRIMARY KEY (group_id, member_id)
+            );
+            CREATE VIEW "{other}".overview AS SELECT member_id FROM "{other}"."{child}";
+        "#
+                ),
+                "multi-schema",
+            )
+            .await
+            .unwrap();
+        let tables = state.schema(&info.id).await.unwrap();
+        let table = |ns: &str, name: &str| {
+            tables
+                .iter()
+                .find(|t| t.name == name && t.schema.as_deref() == Some(ns))
+                .unwrap()
+        };
+        let first = table("public", &child);
+        let second = table(&other, &child);
+        assert_eq!(first.columns.len(), 2);
+        assert_eq!(first.foreign_keys[0].referenced_table, parent);
+        assert_eq!(
+            second
+                .columns
+                .iter()
+                .map(|c| (c.name.as_str(), c.primary_key, c.nullable))
+                .collect::<Vec<_>>(),
+            [
+                ("group_id", true, false),
+                ("member_id", true, false),
+                ("parent_id", false, true),
+                ("optional.note", false, true)
+            ]
+        );
+        assert_eq!(
+            second.foreign_keys[0].referenced_table,
+            format!("public.{parent}")
+        );
+        assert_eq!(second.foreign_keys[0].referenced_column, "id");
+        assert!(!table(&other, "overview").columns[0].primary_key);
+        state
+            .import_script(
+                &info.id,
+                &format!(
+                    r#"
+            DROP VIEW "{other}".overview;
+            DROP TABLE "{other}"."{child}";
+            DROP SCHEMA "{other}";
+        "#
+                ),
+                "multi-schema-cleanup",
+            )
+            .await
+            .unwrap();
+    }
     let schema = state.schema(&info.id).await.unwrap();
     let parent_schema = schema.iter().find(|table| table.name == parent).unwrap();
     assert!(parent_schema

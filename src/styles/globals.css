@@ -391,6 +391,7 @@ kbd {
   padding: 0 8px;
 }
 .schema-search input {
+  min-width: 0;
   width: 100%;
   background: none;
   border: 0;
@@ -411,7 +412,26 @@ kbd {
   font-family: var(--mono);
   font-size: 10px;
 }
+.schema-search:focus-within {
+  border-color: #427c99;
+}
+.schema-scope {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+select.schema-scope {
+  color: #b6d6ef;
+  background: #0c1625;
+  font: inherit;
+  border: 1px solid #26384e;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
 .schema-heading small {
+  white-space: nowrap;
   font-family: Inter, sans-serif;
   margin-left: auto;
   font-size: 9px;
@@ -2149,7 +2169,17 @@ kbd {
   padding: 8px 4px 8px 7px;
   border-radius: 5px 0 0 5px;
 }
+.schema-label,
+.schema-column small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.schema-column small {
+  max-width: 40%;
+}
 .schema-tree .schema-table-select {
+  min-width: 0;
   padding: 8px 6px 8px 3px;
   font-size: 10px;
   gap: 7px;
@@ -2169,11 +2199,12 @@ kbd {
   align-items: center;
   gap: 7px;
   padding: 6px 5px 6px 16px;
-  font-size: 9px;
+  color: #96aec9;
+  font-size: 10px;
 }
 .schema-column small {
-  font-size: 7px;
-  color: #3c5b75;
+  font-size: 8px;
+  color: #7792ad;
   margin-left: auto;
 }
 .schema-column .primary-key {

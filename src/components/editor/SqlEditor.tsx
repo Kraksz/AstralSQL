@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
-import { MySQL, PostgreSQL, SQLite, sql } from "@codemirror/lang-sql";
+import { sql } from "@codemirror/lang-sql";
 import { EditorView, keymap } from "@codemirror/view";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
+import { completionSchema, sqlDialect } from "../../lib/schemaExplorer";
 import type { Driver, TableInfo } from "../../lib/types";
 
 export interface SqlEditorProps {
@@ -132,21 +133,16 @@ export function SqlEditor({
     setMenu(null);
     editor.focus();
   }
+  // Keep the key binding current without rebuilding SQL completions on every keystroke.
+  const run = useRef(onRun);
+  useLayoutEffect(() => {
+    run.current = onRun;
+  }, [onRun]);
   const extensions = useMemo(
     () => [
       sql({
-        dialect:
-          driver === "postgres"
-            ? PostgreSQL
-            : driver === "mysql" || driver === "mariadb"
-              ? MySQL
-              : SQLite,
-        schema: Object.fromEntries(
-          schema.map((table) => [
-            table.name,
-            table.columns.map((column) => column.name),
-          ]),
-        ),
+        dialect: sqlDialect(driver),
+        schema: completionSchema(schema, driver),
         upperCaseKeywords: true,
       }),
       astralTheme,
@@ -160,7 +156,7 @@ export function SqlEditor({
           key: "Mod-Enter",
           run: (view) => {
             const selection = view.state.selection.main;
-            onRun(
+            run.current(
               selection.empty
                 ? undefined
                 : view.state.sliceDoc(selection.from, selection.to),
@@ -170,7 +166,7 @@ export function SqlEditor({
         },
       ]),
     ],
-    [schema, driver, onRun],
+    [schema, driver],
   );
 
   return (
