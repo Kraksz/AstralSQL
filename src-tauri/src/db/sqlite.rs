@@ -66,7 +66,7 @@ pub async fn query(
         .set_progress_handler(1000, move || {
             !progress_cancel.is_cancelled() && Instant::now() < deadline
         });
-    let result = collect_query!(connection, sql, max_rows, cancel, decode_row);
+    let result = collect_query!(connection, sql, max_rows, cancel, describe, decode_row);
     if result.is_err() {
         cancel.cancel();
     }

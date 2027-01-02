@@ -2,7 +2,7 @@
 import initSqlJs, { type Database } from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { seedDemoDatabase } from "./demoData";
-import { executeSql, readSchema } from "./sqliteEngine";
+import { executeSql, isBrowserRead, readSchema } from "./sqliteEngine";
 import type { ConnectionInfo } from "./types";
 import { executeSQLiteScript } from "./sqlScript";
 
@@ -204,6 +204,7 @@ async function handle(request: WorkerRequest): Promise<unknown> {
     unsaved.delete(connectionId);
     return undefined;
   }
+  const previousRevision = revisions.get(connectionId);
   const db = await getDatabase(connectionId);
   if (request.action === "script") {
     if (unsaved.has(connectionId))
@@ -245,7 +246,15 @@ async function handle(request: WorkerRequest): Promise<unknown> {
       throw new Error(
         "The previous statement has unsaved changes. Download a database backup before reopening this connection or reloading the page.",
       );
-    const result = executeSql(db, request.sql ?? "", request.maxRows);
+    const sql = request.sql ?? "";
+    const result = executeSql(db, sql, request.maxRows);
+    // A read needs no full database export or IndexedDB write. A newer revision
+    // from a different tab still requires a refresh of the schema in this tab.
+    if (isBrowserRead(sql, result)) {
+      result.skipSchemaRefresh =
+        previousRevision === revisions.get(connectionId);
+      return result;
+    }
     try {
       const saved = await load(connectionId);
       await persist(connectionId, saved?.name ?? connectionId, db);

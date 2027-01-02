@@ -15,7 +15,6 @@ import {
   FileCode2,
   Filter,
   GitBranch,
-  History,
   Info,
   KeyRound,
   LoaderCircle,
@@ -91,19 +90,11 @@ import {
   type ConnectionProfile,
 } from "./lib/connectionProfiles";
 
-interface SavedQuery {
-  id: string;
-  name: string;
-  sql: string;
-}
-interface HistoryItem {
-  id: string;
-  sql: string;
-  time: string;
-  rows: number;
-  elapsed: number;
-  error?: string;
-}
+import QueryLibrary, {
+  type HistoryItem,
+  type SavedQuery,
+} from "./components/editor/QueryLibrary";
+
 interface QueryViewState {
   result?: QueryResult | null;
   error?: string;
@@ -181,6 +172,7 @@ export default function App() {
   const exportButton = useRef<HTMLButtonElement>(null);
   const exportContainer = useRef<HTMLDivElement>(null);
   const queryId = useRef("");
+  const runningTab = useRef("");
   const fileInput = useRef<HTMLInputElement>(null);
   const sqlFileInput = useRef<HTMLInputElement>(null);
   const [sqlImport, setSqlImport] = useState<{
@@ -306,7 +298,8 @@ export default function App() {
       const id = crypto.randomUUID();
       queryId.current = id;
       const target = connectionId;
-      const key = queryContext(target, tabOverride ?? current.id);
+      runningTab.current = tabOverride ?? current.id;
+      const key = queryContext(target, runningTab.current);
       setQueryViews((previous) => ({
         ...previous,
         [key]: { ...previous[key], error: "" },
@@ -324,6 +317,7 @@ export default function App() {
           [
             {
               id,
+              connectionId: target,
               sql: script ? `-- SQL file import\n${sql.slice(0, 4000)}` : sql,
               time: new Date().toISOString(),
               rows: data.rows.length,
@@ -332,6 +326,7 @@ export default function App() {
             ...h,
           ].slice(0, 100),
         );
+        if (!script && data.skipSchemaRefresh) return true;
         try {
           const schema = await getSchema(target);
           if (connectionRef.current === target) setTables(schema);
@@ -351,6 +346,7 @@ export default function App() {
           [
             {
               id,
+              connectionId: target,
               sql: script ? `-- SQL file import\n${sql.slice(0, 4000)}` : sql,
               time: new Date().toISOString(),
               rows: 0,
@@ -373,6 +369,7 @@ export default function App() {
         busyRef.current = false;
         setRunning(false);
         queryId.current = "";
+        runningTab.current = "";
       }
     },
     [current.sql, current.id, connectionId, maxRows, loading, connections],
@@ -388,6 +385,10 @@ export default function App() {
     return id;
   }
   function closeTab(id: string) {
+    if (id === runningTab.current) {
+      setToast("Stop the running query before closing this tab.");
+      return;
+    }
     if (tabs.length === 1) {
       setToast("Keep at least one query open.");
       return;
@@ -439,7 +440,7 @@ export default function App() {
       );
     }
   }
-  async function loadConnection(id: string) {
+  async function loadConnection(id: string, knownSchema?: TableInfo[]) {
     const epoch = ++connectionEpoch.current;
     connectionRef.current = id;
     setConnectionId(id);
@@ -447,7 +448,7 @@ export default function App() {
     setLoading(true);
     setError("");
     try {
-      const schema = await getSchema(id);
+      const schema = knownSchema ?? (await getSchema(id));
       if (epoch === connectionEpoch.current) setTables(schema);
     } catch (e) {
       if (epoch === connectionEpoch.current)
@@ -482,6 +483,7 @@ export default function App() {
       setError("");
       try {
         let reopened: ConnectionInfo;
+        let knownSchema: TableInfo[] | undefined;
         if (id === "demo") reopened = await initializeDemo();
         else if (desktop) {
           const profile = profiles.find((item) => item.id === id);
@@ -491,13 +493,13 @@ export default function App() {
             );
           reopened = await connectDatabase(profile);
         } else {
-          await getSchema(id);
+          knownSchema = await getSchema(id);
           reopened = { ...selected, connected: true };
         }
         setConnections((previous) =>
           previous.map((item) => (item.id === id ? reopened : item)),
         );
-        await loadConnection(id);
+        await loadConnection(id, knownSchema);
         setToast(`Connected to ${reopened.name}.`);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -549,6 +551,12 @@ export default function App() {
       setConnections((previous) =>
         previous.map((item) =>
           item.id === id ? { ...item, connected: false } : item,
+        ),
+      );
+      // Reusing a profile ID must never expose an old result to a new session.
+      setQueryViews((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([key]) => JSON.parse(key)[0] !== id),
         ),
       );
       if (id === connectionId) setTables([]);
@@ -923,80 +931,20 @@ export default function App() {
               }
             />
             {view !== "database" ? (
-              <section className="library-view">
-                <div className="library-title">
-                  <div>
-                    <h2>
-                      {view === "saved" ? "Saved queries" : "Query history"}
-                    </h2>
-                    <p>
-                      {view === "saved"
-                        ? "Good queries deserve a second run."
-                        : "Your last 100 queries, stored on this device."}
-                    </p>
-                  </div>
-                  <button
-                    className="secondary-button"
-                    onClick={() => setView("database")}
-                  >
-                    Back to editor <ArrowRight size={14} />
-                  </button>
-                </div>
-                {(view === "saved" ? saved : history).length === 0 ? (
-                  <div className="empty-state">
-                    <Star size={28} />
-                    <h3>
-                      {view === "saved"
-                        ? "Your collection starts here."
-                        : "A fresh start."}
-                    </h3>
-                    <p>
-                      {view === "saved"
-                        ? "Save your current query with Ctrl + S."
-                        : "Run a query to see it here."}
-                    </p>
-                  </div>
-                ) : view === "saved" ? (
-                  saved.map((s) => (
-                    <article className="query-card" key={s.id}>
-                      <FileCode2 size={18} />
-                      <button onClick={() => newTab(s.sql, s.name)}>
-                        <strong>{s.name}</strong>
-                        <code>{s.sql}</code>
-                      </button>
-                      <button
-                        className="icon-button"
-                        aria-label={`Remove saved query ${s.name}`}
-                        onClick={() =>
-                          setSaved((x) => x.filter((q) => q.id !== s.id))
-                        }
-                      >
-                        <X size={16} />
-                      </button>
-                    </article>
-                  ))
-                ) : (
-                  history.map((h) => (
-                    <article className="query-card" key={h.id}>
-                      <History size={18} />
-                      <button onClick={() => newTab(h.sql, "From history")}>
-                        <strong>
-                          {new Date(h.time).toLocaleString()}{" "}
-                          <span>
-                            {h.error
-                              ? "Failed"
-                              : `${h.rows} rows · ${h.elapsed.toFixed(1)} ms`}
-                          </span>
-                        </strong>
-                        <code>{h.sql}</code>
-                        {h.error && (
-                          <small className="error-text">{h.error}</small>
-                        )}
-                      </button>
-                    </article>
-                  ))
-                )}
-              </section>
+              <QueryLibrary
+                key={view}
+                view={view}
+                entries={view === "saved" ? saved : history}
+                connections={connections}
+                connectionId={connectionId}
+                onOpen={newTab}
+                onBack={() => setView("database")}
+                onRemove={(id) => {
+                  if (view === "saved")
+                    setSaved((all) => all.filter((q) => q.id !== id));
+                  else setHistory((all) => all.filter((q) => q.id !== id));
+                }}
+              />
             ) : (
               <>
                 <div className="editor-toolbar">

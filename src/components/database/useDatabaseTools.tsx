@@ -58,8 +58,9 @@ export function useDatabaseTools({
   const [dump, setDump] = useState<DumpDialog | null>(null);
   const [rowDelete, setRowDelete] = useState<RowDelete | null>(null);
   // The SQL behind each shown result, so row actions never follow newer editor text.
-  const executed = useRef<Record<string, { sql: string; result: QueryResult }>>(
-    {},
+  // Closed tabs and disconnected sessions can release their result buffers.
+  const executed = useRef(
+    new WeakMap<QueryResult, { key: string; sql: string }>(),
   );
   const canDrop = Boolean(connection?.connected);
   const canDump =
@@ -132,10 +133,10 @@ export function useDatabaseTools({
     result: QueryResult | null,
     tables: TableInfo[],
   ): RowTarget | string {
-    const run = executed.current[key];
+    const run = result && executed.current.get(result);
     if (!connection?.connected)
       return "Connect to the database to delete rows.";
-    if (!result || run?.result !== result)
+    if (!result || run?.key !== key)
       return "Deleting rows here works on the results of a SELECT from one table. Run the query again first.";
     return resolveRowTarget(run.sql, result, tables, connection.driver);
   }
@@ -166,7 +167,9 @@ export function useDatabaseTools({
       return;
     }
     const source = connection;
-    const sql = executed.current[key].sql;
+    const run = executed.current.get(result);
+    if (!run || run.key !== key) return;
+    const { sql } = run;
     setRowDelete({
       statement,
       summary: `${target.table.name} where ${target.keys
@@ -190,7 +193,7 @@ export function useDatabaseTools({
               ...result,
               rows: result.rows.filter((_, index) => index !== rowIndex),
             };
-            executed.current[key] = { sql, result: next };
+            executed.current.set(next, { key, sql });
             onDeleted(next);
             onToast(`Deleted the row from ${target.table.name}.`);
           },
@@ -268,7 +271,7 @@ export function useDatabaseTools({
     dialogs,
     /** Remembers the SQL that produced a result shown under `key`. */
     recordResult: (key: string, sql: string, result: QueryResult) => {
-      executed.current[key] = { sql, result };
+      executed.current.set(result, { key, sql });
     },
     canDeleteRows: (
       key: string,

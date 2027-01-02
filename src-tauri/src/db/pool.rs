@@ -8,7 +8,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
@@ -40,7 +39,7 @@ impl DatabasePool {
         max_rows: usize,
         cancel: CancellationToken,
     ) -> DbResult<QueryResult> {
-        let changes_rows = super::validate_sql(sql, self.driver())?;
+        let effects = super::statement_effects(sql, self.driver())?;
         let max_rows = max_rows.clamp(1, super::MAX_ROWS);
         let mut result = match self {
             Self::Sqlite(p) => sqlite::query(p, sql, max_rows, cancel).await,
@@ -49,7 +48,8 @@ impl DatabasePool {
         }?;
         // SQLite's changes() retains the preceding write count even after SELECT.
         // Command tags from read-only statements must not report that stale value.
-        if !changes_rows {
+        result.skip_schema_refresh = effects.skip_schema_refresh;
+        if !effects.changes_rows {
             result.rows_affected = 0;
         }
         Ok(result)
@@ -74,10 +74,8 @@ struct ActiveQuery {
 
 #[derive(Default)]
 pub struct DatabaseState {
-    connections: RwLock<HashMap<String, DatabasePool>>,
+    connections: Mutex<HashMap<String, Option<DatabasePool>>>,
     active: Arc<Mutex<HashMap<String, ActiveQuery>>>,
-    // Serialize connection establishment and removal to prevent id races.
-    connection_changes: tokio::sync::Mutex<()>,
     progress: Arc<Mutex<HashMap<String, super::dump::DumpProgress>>>,
 }
 
@@ -135,66 +133,168 @@ pub fn normalize_server_host(value: &str) -> DbResult<String> {
     Ok(host.to_owned())
 }
 
-/// An isolated, short-lived connection: no saved profile or credential-vault writes.
+// A None slot reserves the ID and counts toward the limit during an open or close.
+// The guard releases it on error or dropped futures, without blocking other hosts.
+struct ConnectionChange<'a> {
+    state: &'a DatabaseState,
+    id: &'a str,
+    committed: bool,
+}
+
+impl Drop for ConnectionChange<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            if let Ok(mut connections) = self.state.connections.lock() {
+                connections.remove(self.id);
+            }
+        }
+    }
+}
+
+fn validate_config(config: &mut ConnectionConfig) -> DbResult<()> {
+    validate_id(&config.id)?;
+    if config.name.trim().is_empty() || config.name.len() > 128 || config.database.trim().is_empty()
+    {
+        return Err("Provide a connection name and database or SQLite file path.".into());
+    }
+    if config.host.len() > 255 || config.username.len() > 256 || config.database.len() > 4096 {
+        return Err("Connection details exceed the supported length.".into());
+    }
+    if config.driver != Driver::Sqlite
+        && (config.host.trim().is_empty() || config.username.trim().is_empty())
+    {
+        return Err("Provide a database host and username.".into());
+    }
+    if config.driver != Driver::Sqlite {
+        config.host = normalize_server_host(&config.host)?;
+        if config.port == Some(0) {
+            return Err("Port must be between 1 and 65535.".into());
+        }
+    }
+    Ok(())
+}
+
+fn endpoint(config: &ConnectionConfig) -> (&str, u16) {
+    (
+        &config.host,
+        config.port.unwrap_or(if config.driver == Driver::Postgres {
+            5432
+        } else {
+            3306
+        }),
+    )
+}
+
+fn server_error(config: &ConnectionConfig, error: sqlx::Error) -> String {
+    let (host, port) = endpoint(config);
+    let driver = if config.driver == Driver::Postgres {
+        "PostgreSQL"
+    } else {
+        "MySQL"
+    };
+    match error {
+        sqlx::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused =>
+            format!("{host}:{port} refused the TCP connection. Check the database listener, port, firewall, IP allowlist or SSH tunnel. Authentication has not started."),
+        sqlx::Error::PoolTimedOut => format!("Connection to {host}:{port} timed out. Check the database listener, network access, TLS settings or SSH tunnel."),
+        other => format!("{driver} connection failed: {other}"),
+    }
+}
+
+pub(super) async fn finish_connect<T>(
+    config: &ConnectionConfig,
+    result: Result<T, sqlx::Error>,
+) -> DbResult<T> {
+    // SQLx retries refused sockets until the pool deadline and returns PoolTimedOut.
+    // Probe only that failure to distinguish refusal from a stalled handshake.
+    if matches!(result, Err(sqlx::Error::PoolTimedOut)) {
+        if let Ok(Err(error)) = tokio::time::timeout(
+            Duration::from_millis(750),
+            tokio::net::TcpStream::connect(endpoint(config)),
+        )
+        .await
+        {
+            if error.kind() == std::io::ErrorKind::ConnectionRefused {
+                return Err(server_error(config, sqlx::Error::Io(error)));
+            }
+        }
+    }
+    result.map_err(|error| server_error(config, error))
+}
+
+/// Test network logins with a single short-lived session and no vault access.
 pub async fn test_connection(mut config: ConnectionConfig) -> DbResult<u64> {
-    config.remember_password = false;
-    let state = DatabaseState::default();
+    use sqlx::{ConnectOptions, Connection, Executor};
+    validate_config(&mut config)?;
+    let password = Zeroizing::new(config.password.take().unwrap_or_default());
     let started = std::time::Instant::now();
-    let info = state.connect(config).await?;
-    let result = state
-        .execute(&info.id, "SELECT 1", 1, "connection-test")
-        .await;
-    let closed = state.disconnect(&info.id).await;
-    result?;
-    closed?;
+    macro_rules! check {
+        ($options:expr) => {{
+            let mut connection = $options
+                .connect()
+                .await
+                .map_err(|e| server_error(&config, e))?;
+            let result = connection.execute("SELECT 1").await;
+            let closed = connection.close().await;
+            result.and(closed).map_err(|e| server_error(&config, e))
+        }};
+    }
+    tokio::time::timeout(Duration::from_secs(12), async {
+        match config.driver {
+            Driver::Postgres => check!(postgres::options(&config, &password)?),
+            Driver::Mysql | Driver::MariaDb => check!(mysql::options(&config, &password)?),
+            Driver::Sqlite => {
+                let pool = sqlite::connect(&config).await?;
+                let result = pool.execute("SELECT 1").await;
+                pool.close().await;
+                result.map(|_| ()).map_err(|e| e.to_string())
+            }
+        }
+    })
+    .await
+    .map_err(|_| "Connection test timed out after 12 seconds.")??;
     Ok(started.elapsed().as_millis() as u64)
 }
 
 impl DatabaseState {
+    fn begin_change<'a>(
+        &'a self,
+        id: &'a str,
+        opening: bool,
+    ) -> DbResult<(ConnectionChange<'a>, Option<DatabasePool>)> {
+        let mut connections = self
+            .connections
+            .lock()
+            .map_err(|_| "Connection registry is unavailable.")?;
+        let pool = match connections.get(id) {
+            Some(None) => return Err("This connection is already opening or closing.".into()),
+            Some(Some(_)) if opening => {
+                return Err(
+                    "This connection is already open. Disconnect before changing its settings."
+                        .into(),
+                )
+            }
+            None if !opening => return Err("Connection is not open.".into()),
+            None if connections.len() >= 16 => {
+                return Err("Disconnect a database first (16 connection limit).".into())
+            }
+            _ => connections.insert(id.to_owned(), None).flatten(),
+        };
+        Ok((
+            ConnectionChange {
+                state: self,
+                id,
+                committed: false,
+            },
+            pool,
+        ))
+    }
+
     pub async fn connect(&self, mut config: ConnectionConfig) -> DbResult<ConnectionInfo> {
-        validate_id(&config.id)?;
-        if config.name.trim().is_empty()
-            || config.name.len() > 128
-            || config.database.trim().is_empty()
-        {
-            return Err("Provide a connection name and database or SQLite file path.".into());
-        }
-        if config.host.len() > 255 || config.username.len() > 256 || config.database.len() > 4096 {
-            return Err("Connection details exceed the supported length.".into());
-        }
-        if config.driver != Driver::Sqlite
-            && (config.host.trim().is_empty() || config.username.trim().is_empty())
-        {
-            return Err("Provide a database host and username.".into());
-        }
-        if config.driver != Driver::Sqlite {
-            config.host = normalize_server_host(&config.host)?;
-            if config.port == Some(0) {
-                return Err("Port must be between 1 and 65535.".into());
-            }
-            let port = config.port.unwrap_or(if config.driver == Driver::Postgres {
-                5432
-            } else {
-                3306
-            });
-            match tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect((config.host.as_str(), port))).await {
-                Ok(Ok(socket)) => drop(socket),
-                Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => return Err(format!("{}:{port} refused the TCP connection. The database may only listen on localhost, the port may be wrong, or a firewall may reject it. phpMyAdmin uses the server's local connection. Ask the server administrator to allow your client IP or use an SSH tunnel; changing your password or TLS mode will not fix a refused port.", config.host)),
-                Ok(Err(error)) => return Err(format!("Cannot reach {}:{port}: {error}. Check the database host, port and network access.", config.host)),
-                Err(_) => return Err(format!("{}:{port} did not respond within 5 seconds. Check the server firewall, IP allowlist, database listener, or SSH tunnel. Authentication has not started.", config.host)),
-            }
-        }
-        let _change = self.connection_changes.lock().await;
-        if self.connections.read().await.contains_key(&config.id) {
-            return Err(
-                "This connection is already open. Disconnect before changing its settings.".into(),
-            );
-        }
-        if self.connections.read().await.len() >= 16 {
-            return Err("Disconnect a database first (16 connection limit).".into());
-        }
+        validate_config(&mut config)?;
+        let (mut change, _) = self.begin_change(&config.id, true)?;
         let mut password = Zeroizing::new(config.password.take().unwrap_or_default());
-        if password.is_empty() && config.remember_password && config.driver != Driver::Sqlite {
+        let supplied_password = !password.is_empty();
+        if !supplied_password && config.remember_password && config.driver != Driver::Sqlite {
             let id = config.id.clone();
             let identity = keychain::Identity::from(&config);
             if let Some(saved) = tokio::task::spawn_blocking(move || keychain::read(&id, &identity))
@@ -217,7 +317,7 @@ impl DatabaseState {
         })
         .await
         .map_err(|_| "Connection timed out after 12 seconds.")??;
-        if config.remember_password && config.driver != Driver::Sqlite && !password.is_empty() {
+        if config.remember_password && config.driver != Driver::Sqlite && supplied_password {
             let id = config.id.clone();
             let identity = keychain::Identity::from(&config);
             let secret = password.to_string();
@@ -243,18 +343,17 @@ impl DatabaseState {
             host: (!config.host.is_empty()).then(|| config.host.clone()),
             connected: true,
         };
-        self.connections.write().await.insert(config.id, pool);
+        self.connections
+            .lock()
+            .map_err(|_| "Connection registry is unavailable.")?
+            .insert(config.id.clone(), Some(pool));
+        change.committed = true;
         Ok(info)
     }
 
     pub async fn disconnect(&self, id: &str) -> DbResult<()> {
-        let _change = self.connection_changes.lock().await;
-        let pool = self
-            .connections
-            .write()
-            .await
-            .remove(id)
-            .ok_or("Connection is not open.")?;
+        let (_change, pool) = self.begin_change(id, false)?;
+        let pool = pool.ok_or("Connection is not open.")?;
         {
             let active = self
                 .active
@@ -315,8 +414,8 @@ impl DatabaseState {
         query_id: &str,
         path: std::path::PathBuf,
     ) -> DbResult<super::dump::DumpSummary> {
-        let (_entry, report) = self.track_progress(query_id);
         self.operation(connection_id, query_id, |pool, cancel| async move {
+            let (_entry, report) = self.track_progress(query_id);
             super::dump::export(&pool, &path, &cancel, &report).await
         })
         .await
@@ -328,8 +427,8 @@ impl DatabaseState {
         query_id: &str,
         path: std::path::PathBuf,
     ) -> DbResult<super::dump::DumpSummary> {
-        let (_entry, report) = self.track_progress(query_id);
         self.operation(connection_id, query_id, |pool, cancel| async move {
+            let (_entry, report) = self.track_progress(query_id);
             super::dump::import(&pool, &path, &cancel, &report).await
         })
         .await
@@ -375,33 +474,41 @@ impl DatabaseState {
         Fut: std::future::Future<Output = DbResult<T>>,
     {
         validate_id(query_id)?;
-        // Hold read guard until registration so disconnect cannot miss this query.
-        let connections = self.connections.read().await;
-        let pool = connections
-            .get(connection_id)
-            .cloned()
-            .ok_or("Connection is not open.")?;
-        let cancel = CancellationToken::new();
-        {
-            let mut active = self
-                .active
+        // Keep the registry locked until registration so disconnect cannot miss this query.
+        let (pool, cancel) = {
+            let connections = self
+                .connections
                 .lock()
-                .map_err(|_| "Query registry is unavailable.")?;
-            if active.contains_key(query_id) {
-                return Err("This query ID is already running.".into());
+                .map_err(|_| "Connection registry is unavailable.")?;
+            let pool = connections
+                .get(connection_id)
+                .and_then(Option::as_ref)
+                .cloned()
+                .ok_or("Connection is not open.")?;
+            let cancel = CancellationToken::new();
+            {
+                let mut active = self
+                    .active
+                    .lock()
+                    .map_err(|_| "Query registry is unavailable.")?;
+                if active.contains_key(query_id) {
+                    return Err("This query ID is already running.".into());
+                }
+                if active.len() >= 32 {
+                    return Err(
+                        "Too many queries are running. Wait or cancel a query first.".into(),
+                    );
+                }
+                active.insert(
+                    query_id.to_owned(),
+                    ActiveQuery {
+                        connection_id: connection_id.to_owned(),
+                        cancel: cancel.clone(),
+                    },
+                );
             }
-            if active.len() >= 32 {
-                return Err("Too many queries are running. Wait or cancel a query first.".into());
-            }
-            active.insert(
-                query_id.to_owned(),
-                ActiveQuery {
-                    connection_id: connection_id.to_owned(),
-                    cancel: cancel.clone(),
-                },
-            );
-        }
-        drop(connections);
+            (pool, cancel)
+        };
         let _registration = QueryRegistration {
             id: query_id.to_owned(),
             active: self.active.clone(),
@@ -423,9 +530,10 @@ impl DatabaseState {
     pub async fn schema(&self, id: &str) -> DbResult<Vec<TableSchema>> {
         let pool = self
             .connections
-            .read()
-            .await
+            .lock()
+            .map_err(|_| "Connection registry is unavailable.")?
             .get(id)
+            .and_then(Option::as_ref)
             .cloned()
             .ok_or("Connection is not open.")?;
         pool.schema().await

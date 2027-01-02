@@ -112,7 +112,13 @@ Change `HAVING COUNT(*) >= 2` to `HAVING COUNT(*) >= 3` and run it again. Only *
 
 The Rust backend now keeps one pooled connection while it loads a schema. For a SQLite database with 200 tables, that takes **3 metadata queries**, down from 401. The native playground also loads its 312 sample rows in four batches.
 
-In [local benchmarks with simulated network delay](https://github.com/Kraksz/AstralSQL/pull/18), the median time to connect and load 200 tables fell from **588 to 397 ms** on PostgreSQL and **373 to 270 ms** on MariaDB. Most of the time saved came after login. Your results will depend on network latency and schema size.
+### New on main since v0.2.0
+
+- **Open a database sooner.** The Rust backend uses one socket for a successful login and makes fewer round trips to load the schema. In a [local benchmark](docs/connection-benchmarks.md) with simulated network delay, the median time to connect and load 200 tables fell from **411 to 321 ms** on PostgreSQL and **274 to 167 ms** on MariaDB. Most of the improvement came after login.
+- **Find a failed query.** In [Query history](docs/handbook/querying.md#find-a-previous-query), select **This connection** and **Failed only**, then search for part of the error. Open the SQL in a new tab to edit it before running it again.
+- **Repeat a read with less work.** Ordinary `SELECT` queries skip the schema reload. The browser also avoids saving another copy of the SQLite database after a simple read.
+
+These updates are available when you [build from source](#run-the-workspace). The v0.2.0 downloads predate them.
 
 ## Features
 
