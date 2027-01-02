@@ -73,6 +73,8 @@ pub struct QueryResult {
     pub rows_affected: u64,
     pub elapsed_ms: u64,
     pub truncated: bool,
+    /// Ordinary SELECT statements do not need a catalog scan in the workspace.
+    pub skip_schema_refresh: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -104,6 +106,15 @@ pub struct TableSchema {
 pub type DbResult<T> = Result<T, String>;
 
 pub fn validate_sql(sql: &str, driver: Driver) -> DbResult<bool> {
+    statement_effects(sql, driver).map(|effects| effects.changes_rows)
+}
+
+struct StatementEffects {
+    changes_rows: bool,
+    skip_schema_refresh: bool,
+}
+
+fn statement_effects(sql: &str, driver: Driver) -> DbResult<StatementEffects> {
     if sql.len() > MAX_SQL_BYTES {
         return Err("SQL exceeds the 1 MiB statement limit.".into());
     }
@@ -131,10 +142,21 @@ pub fn validate_sql(sql: &str, driver: Driver) -> DbResult<bool> {
     if matches!(&statements[0], Statement::Set(_) | Statement::Use(_)) {
         return Err("Session SET/USE commands are not supported on pooled connections. Choose the database in connection settings and qualify table names in SQL.".into());
     }
-    Ok(matches!(
-        &statements[0],
-        Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_) | Statement::Merge(_)
-    ))
+    let statement = &statements[0];
+    // SELECT INTO creates a table on PostgreSQL. Leave uncommon statements,
+    // scripts and mutations on the conservative refresh path.
+    let skip_schema_refresh = matches!(statement, Statement::Query(q)
+        if matches!(q.body.as_ref(), sqlparser::ast::SetExpr::Select(select) if select.into.is_none()));
+    Ok(StatementEffects {
+        changes_rows: matches!(
+            statement,
+            Statement::Insert(_)
+                | Statement::Update(_)
+                | Statement::Delete(_)
+                | Statement::Merge(_)
+        ),
+        skip_schema_refresh,
+    })
 }
 
 pub fn integer(value: i64) -> Value {
@@ -199,12 +221,14 @@ pub(crate) fn decode_error(column: &str, kind: &str, error: impl std::fmt::Displ
 // Drivers share flow, but retain their own typed decoders. There is no SQL regex
 // classification: database metadata identifies returned columns and command rows.
 macro_rules! collect_query {
-    ($connection:ident, $sql:ident, $max_rows:ident, $cancel:ident, $decode:path) => {{
+    ($connection:ident, $sql:ident, $max_rows:ident, $cancel:ident, $metadata:ident, $decode:path) => {{
         use futures_util::TryStreamExt;
         use sqlx::{Column as _, Executor as _, TypeInfo as _};
         let started = std::time::Instant::now();
         let operation = async {
-            let description = (&mut *$connection).describe($sql).await.map_err(|e| e.to_string())?;
+            // PostgreSQL exposes column metadata on the cached statement.
+            // SQLite needs describe() for inferred expression types.
+            let description = (&mut *$connection).$metadata($sql).await.map_err(|e| e.to_string())?;
             let mut result = $crate::db::QueryResult {
                 columns: description.columns().iter().map(|c| $crate::db::Column {
                     name: c.name().to_owned(), data_type: c.type_info().name().to_owned(),
@@ -246,6 +270,16 @@ pub(crate) use collect_query;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_into_requests_a_catalog_refresh() {
+        let select = statement_effects("SELECT 1 INTO new_table", Driver::Postgres).unwrap();
+        assert!(!select.skip_schema_refresh);
+        assert!(
+            statement_effects("SELECT 'INTO new_table'", Driver::Postgres)
+                .unwrap()
+                .skip_schema_refresh
+        );
+    }
     #[test]
     fn preserves_js_unsafe_integers() {
         assert_eq!(

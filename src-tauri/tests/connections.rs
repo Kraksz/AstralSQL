@@ -56,3 +56,115 @@ async fn refused_port_is_reported_before_authentication() {
     let error = test_connection(config).await.unwrap_err();
     assert!(error.contains("refused the TCP connection"), "{error}");
 }
+
+fn local(id: &str) -> ConnectionConfig {
+    serde_json::from_value(json!({
+        "id": id, "name": "Temporary", "driver": "sqlite", "database": ":memory:"
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn stalled_handshake_reserves_only_its_own_slot_and_abort_releases_it() {
+    use astral_sql::db::pool::DatabaseState;
+    use std::{sync::Arc, time::Duration};
+    use tokio::time::timeout;
+
+    let state = Arc::new(DatabaseState::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = serde_json::from_value(json!({
+        "id": "stalled", "name": "Waiting for server", "driver": "mysql",
+        "host": "127.0.0.1", "port": listener.local_addr().unwrap().port(),
+        "database": "astral_test", "username": "test", "sslMode": "disable"
+    }))
+    .unwrap();
+    let task = {
+        let state = state.clone();
+        tokio::spawn(async move { state.connect(config).await })
+    };
+    // Deliberately hold the socket open without sending a server greeting.
+    let (_socket, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    timeout(Duration::from_secs(2), async {
+        assert!(state
+            .connect(local("stalled"))
+            .await
+            .unwrap_err()
+            .contains("opening"));
+        assert!(state.disconnect("stalled").await.is_err());
+        state.connect(local("local")).await.unwrap();
+        assert_eq!(
+            state
+                .execute("local", "SELECT 42", 1, "q")
+                .await
+                .unwrap()
+                .rows[0][0],
+            json!(42)
+        );
+        state.disconnect("local").await.unwrap();
+    })
+    .await
+    .expect("unrelated profiles waited for the stalled login");
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    state.connect(local("stalled")).await.unwrap();
+    state.disconnect("stalled").await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_opens_and_duplicate_ids_do_not_consume_slots() {
+    use astral_sql::db::pool::DatabaseState;
+    let state = DatabaseState::default();
+    let mut missing = local("retry");
+    let dir = tempfile::tempdir().unwrap();
+    missing.database = dir.path().join("missing.db").to_string_lossy().into_owned();
+    assert!(state.connect(missing).await.is_err());
+    state.connect(local("retry")).await.unwrap();
+    assert!(state
+        .connect(local("retry"))
+        .await
+        .unwrap_err()
+        .contains("already open"));
+    for id in 1..16 {
+        state.connect(local(&id.to_string())).await.unwrap();
+    }
+    assert!(state
+        .connect(local("extra"))
+        .await
+        .unwrap_err()
+        .contains("16 connection limit"));
+    state.disconnect("retry").await.unwrap();
+    state.connect(local("extra")).await.unwrap();
+    for id in 1..16 {
+        state.disconnect(&id.to_string()).await.unwrap();
+    }
+    state.disconnect("extra").await.unwrap();
+}
+
+#[tokio::test]
+async fn reads_skip_catalog_work_but_ddl_and_scripts_request_refresh() {
+    use astral_sql::db::pool::DatabaseState;
+    let state = DatabaseState::default();
+    state.connect(local("ddl")).await.unwrap();
+    let create = state
+        .execute("ddl", "CREATE TABLE items (id INT)", 1, "create")
+        .await
+        .unwrap();
+    assert!(!create.skip_schema_refresh);
+    let select = state
+        .execute("ddl", "/* read */ SELECT id FROM items", 1, "select")
+        .await
+        .unwrap();
+    assert!(select.skip_schema_refresh);
+    assert_eq!(select.columns[0].name, "id");
+    assert!(select.rows.is_empty());
+    let script = state
+        .import_script("ddl", "ALTER TABLE items ADD COLUMN label TEXT;", "script")
+        .await
+        .unwrap();
+    assert!(!script.skip_schema_refresh);
+    assert_eq!(state.schema("ddl").await.unwrap()[0].columns.len(), 2);
+    state.disconnect("ddl").await.unwrap();
+}

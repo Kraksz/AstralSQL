@@ -28,6 +28,7 @@ export interface QueryResult {
   rowsAffected: number;
   elapsedMs: number;
   truncated: boolean;
+  skipSchemaRefresh?: boolean;
 }
 
 export interface TableInfo {

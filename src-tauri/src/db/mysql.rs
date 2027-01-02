@@ -7,12 +7,12 @@ use serde_json::Value;
 use sqlx::{
     mysql::{types::MySqlTime, MySqlConnectOptions, MySqlPoolOptions, MySqlRow, MySqlSslMode},
     types::{BigDecimal, Json},
-    Column, ConnectOptions, MySqlPool, Row, TypeInfo, ValueRef,
+    Column, ConnectOptions, Executor, MySqlPool, Row, TypeInfo, ValueRef,
 };
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<MySqlPool> {
+pub(super) fn options(config: &ConnectionConfig, password: &str) -> DbResult<MySqlConnectOptions> {
     let ssl = match config.ssl_mode.as_deref().unwrap_or("verify-full") {
         "disable" => MySqlSslMode::Disabled,
         "require" => MySqlSslMode::Required,
@@ -24,7 +24,7 @@ pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<MySq
             )
         }
     };
-    let options = MySqlConnectOptions::new()
+    Ok(MySqlConnectOptions::new()
         .host(&config.host)
         .port(config.port.unwrap_or(3306))
         .database(&config.database)
@@ -33,16 +33,20 @@ pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<MySq
         .ssl_mode(ssl)
         .charset("utf8mb4")
         .statement_cache_capacity(32)
-        .disable_statement_logging();
-    MySqlPoolOptions::new()
+        .disable_statement_logging())
+}
+
+pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<MySqlPool> {
+    let options = options(config, password)?;
+    let pool = MySqlPoolOptions::new()
         .max_connections(3)
         .min_connections(0)
         .acquire_timeout(Duration::from_secs(5))
         .idle_timeout(Duration::from_secs(60))
         .max_lifetime(Duration::from_secs(600))
         .connect_with(options)
-        .await
-        .map_err(|e| format!("MySQL connection failed: {e}"))
+        .await;
+    super::pool::finish_connect(config, pool).await
 }
 
 pub async fn query(
@@ -56,7 +60,9 @@ pub async fn query(
         _ = cancel.cancelled() => return Err("Query cancelled.".into()),
         result = pool.acquire() => result.map_err(|e| e.to_string())?,
     };
-    let result = collect_query!(connection, sql, max_rows, cancel, decode_row);
+    // MySQL can reprepare a cached query after ALTER TABLE without refreshing
+    // SQLx's cached column list. Describe it afresh, including empty results.
+    let result = collect_query!(connection, sql, max_rows, cancel, describe, decode_row);
     if result.is_err() {
         connection.close_on_drop();
     }
@@ -114,18 +120,18 @@ fn decode_row(row: &MySqlRow) -> DbResult<Vec<Value>> {
 }
 
 pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
-    // Reuse one session so each metadata query doesn't check out and ping a pool connection.
+    // Static catalog SQL uses the simple protocol on one checked-out session.
+    // Preparing each one-off query costs another round trip on a cold connection.
     let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
-    let database: String =
-        sqlx::query_scalar("SELECT CAST(DATABASE() AS CHAR CHARACTER SET utf8mb4)")
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(|e| e.to_string())?;
-    let tables = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name FROM information_schema.TABLES WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME LIMIT 1001")
-        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
+    let tables = (&mut *connection).fetch_all("SELECT CAST(TABLE_SCHEMA AS CHAR CHARACTER SET utf8mb4) AS table_schema, CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME LIMIT 1001")
+        .await.map_err(|e| e.to_string())?;
     if tables.len() > 1000 {
         return Err("Schema contains more than 1,000 tables. Narrow the database permissions before inspection.".into());
     }
+    let Some(first) = tables.first() else {
+        return Ok(Vec::new());
+    };
+    let database: String = first.try_get("table_schema").map_err(|e| e.to_string())?;
     let mut result = Vec::with_capacity(tables.len());
     let mut index = std::collections::HashMap::with_capacity(tables.len());
     for table in tables {
@@ -142,8 +148,8 @@ pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
     // servers with hundreds of tables otherwise exceed the timeout on round trips alone.
     // MySQL 8 can expose schema identifiers and attributes as binary metadata.
     // Request UTF-8 for every textual projection, including on case-sensitive Linux hosts.
-    let columns = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(COLUMN_TYPE AS CHAR CHARACTER SET utf8mb4) AS data_type, CAST(IS_NULLABLE AS CHAR CHARACTER SET utf8mb4) AS is_nullable, CAST(COLUMN_KEY AS CHAR CHARACTER SET utf8mb4) AS column_key FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME, ORDINAL_POSITION")
-        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
+    let columns = (&mut *connection).fetch_all("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(COLUMN_TYPE AS CHAR CHARACTER SET utf8mb4) AS data_type, CAST(IS_NULLABLE AS CHAR CHARACTER SET utf8mb4) AS is_nullable, CAST(COLUMN_KEY AS CHAR CHARACTER SET utf8mb4) AS column_key FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION")
+        .await.map_err(|e| e.to_string())?;
     let decode_column = |row: &MySqlRow| -> Result<(String, SchemaColumn), sqlx::Error> {
         Ok((
             row.try_get("table_name")?,
@@ -162,8 +168,8 @@ pub async fn schema(pool: &MySqlPool) -> DbResult<Vec<TableSchema>> {
             result[i].columns.push(column);
         }
     }
-    let keys = sqlx::query("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(REFERENCED_TABLE_SCHEMA AS CHAR CHARACTER SET utf8mb4) AS referenced_schema, CAST(REFERENCED_TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_table, CAST(REFERENCED_COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_column FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION")
-        .bind(&database).fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
+    let keys = (&mut *connection).fetch_all("SELECT CAST(TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS table_name, CAST(COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS column_name, CAST(REFERENCED_TABLE_SCHEMA AS CHAR CHARACTER SET utf8mb4) AS referenced_schema, CAST(REFERENCED_TABLE_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_table, CAST(REFERENCED_COLUMN_NAME AS CHAR CHARACTER SET utf8mb4) AS referenced_column FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION")
+        .await.map_err(|e| e.to_string())?;
     let decode_key = |row: &MySqlRow| -> Result<(String, ForeignKey), sqlx::Error> {
         let target_schema: String = row.try_get("referenced_schema")?;
         let target: String = row.try_get("referenced_table")?;

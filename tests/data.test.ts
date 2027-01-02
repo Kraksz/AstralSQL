@@ -4,6 +4,7 @@ import { seedDemoDatabase } from "../src/lib/demoData";
 import { playgroundExamples } from "../src/lib/playgroundExamples";
 import {
   executeSql,
+  isBrowserRead,
   normalizeMaxRows,
   readSchema,
 } from "../src/lib/sqliteEngine";
@@ -415,5 +416,24 @@ describe("portable result exports", () => {
       label: "Exports 1 row",
       filterActive: false,
     });
+  });
+});
+
+describe("browser query persistence", () => {
+  it.each([
+    ["/* preview */ SELECT 1", true],
+    ["-- note\n SELECT count(*) FROM users", true],
+    ["VALUES (1), (2)", true],
+    ["UPDATE users SET name='A' WHERE 0", false],
+    ["UPDATE users SET name='A' WHERE id = 1 RETURNING id", false],
+    [
+      "WITH one AS (SELECT 1) UPDATE users SET name='Updated' WHERE id IN (SELECT * FROM one)",
+      false,
+    ],
+    ["PRAGMA user_version=11", false],
+    ["CREATE TABLE something_new (id INTEGER)", false],
+  ] as const)("checks persistence for %s", (sql, read) => {
+    const result = executeSql(db, sql);
+    expect(isBrowserRead(sql, result)).toBe(read);
   });
 });

@@ -121,6 +121,15 @@ function valueType(value: unknown): string {
   return "TEXT";
 }
 
+// Only use this after singleStatement validation and successful execution.
+// WITH, PRAGMA, RETURNING and unknown statements keep the normal save path.
+export function isBrowserRead(sql: string, result: QueryResult): boolean {
+  const keyword = leadingKeyword(sql);
+  return (
+    result.rowsAffected === 0 && (keyword === "SELECT" || keyword === "VALUES")
+  );
+}
+
 export function executeSql(
   db: Database,
   sql: string,

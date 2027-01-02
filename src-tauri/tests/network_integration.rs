@@ -80,6 +80,19 @@ async fn network_database_round_trip() {
         )
         .await
         .unwrap();
+    assert!(result.skip_schema_refresh);
+    let empty = state
+        .execute(
+            &info.id,
+            &format!("SELECT id, name FROM {parent} WHERE 1=0"),
+            10,
+            "empty",
+        )
+        .await
+        .unwrap();
+    assert!(empty.rows.is_empty());
+    assert_eq!(empty.columns.len(), 2);
+    assert_eq!(empty.columns[1].name, "name");
     assert_eq!(result.rows.len(), 1);
     assert!(result.truncated);
     assert_eq!(
@@ -91,6 +104,29 @@ async fn network_database_round_trip() {
             json!(null)
         ]
     );
+    if matches!(driver, Driver::Mysql | Driver::MariaDb) {
+        let read = format!("SELECT * FROM {child} WHERE 1=0");
+        let before = state
+            .execute(&info.id, &read, 10, "before-alter")
+            .await
+            .unwrap();
+        assert_eq!(before.columns.len(), 2);
+        state
+            .execute(
+                &info.id,
+                &format!("ALTER TABLE {child} ADD COLUMN fresh_name INT"),
+                1,
+                "alter",
+            )
+            .await
+            .unwrap();
+        let after = state
+            .execute(&info.id, &read, 10, "after-alter")
+            .await
+            .unwrap();
+        assert_eq!(after.columns.len(), 3);
+        assert_eq!(after.columns[2].name, "fresh_name");
+    }
     let schema = state.schema(&info.id).await.unwrap();
     let parent_schema = schema.iter().find(|table| table.name == parent).unwrap();
     assert!(parent_schema

@@ -7,12 +7,12 @@ use serde_json::Value;
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode},
     types::{BigDecimal, Json},
-    Column, ConnectOptions, PgPool, Row, TypeInfo, ValueRef,
+    Column, ConnectOptions, Executor, PgPool, Row, Statement as _, TypeInfo, ValueRef,
 };
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<PgPool> {
+pub(super) fn options(config: &ConnectionConfig, password: &str) -> DbResult<PgConnectOptions> {
     let ssl = match config.ssl_mode.as_deref().unwrap_or("verify-full") {
         "disable" => PgSslMode::Disable,
         "require" => PgSslMode::Require,
@@ -24,7 +24,7 @@ pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<PgPo
             )
         }
     };
-    let options = PgConnectOptions::new_without_pgpass()
+    Ok(PgConnectOptions::new_without_pgpass()
         .host(&config.host)
         .port(config.port.unwrap_or(5432))
         .database(&config.database)
@@ -34,16 +34,20 @@ pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<PgPo
         .application_name("Astral SQL")
         .options([("statement_timeout", "30000"), ("lock_timeout", "5000")])
         .statement_cache_capacity(32)
-        .disable_statement_logging();
-    PgPoolOptions::new()
+        .disable_statement_logging())
+}
+
+pub async fn connect(config: &ConnectionConfig, password: &str) -> DbResult<PgPool> {
+    let options = options(config, password)?;
+    let pool = PgPoolOptions::new()
         .max_connections(3)
         .min_connections(0)
         .acquire_timeout(Duration::from_secs(5))
         .idle_timeout(Duration::from_secs(60))
         .max_lifetime(Duration::from_secs(600))
         .connect_with(options)
-        .await
-        .map_err(|e| format!("PostgreSQL connection failed: {e}"))
+        .await;
+    super::pool::finish_connect(config, pool).await
 }
 
 pub async fn query(
@@ -57,7 +61,7 @@ pub async fn query(
         _ = cancel.cancelled() => return Err("Query cancelled.".into()),
         result = pool.acquire() => result.map_err(|e| e.to_string())?,
     };
-    let result = collect_query!(connection, sql, max_rows, cancel, decode_row);
+    let result = collect_query!(connection, sql, max_rows, cancel, prepare, decode_row);
     if result.is_err() {
         connection.close_on_drop();
     }
@@ -135,10 +139,11 @@ fn decode_row(row: &PgRow) -> DbResult<Vec<Value>> {
 }
 
 pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
-    // Reuse one session so each metadata query doesn't check out and ping a pool connection.
+    // Static catalog SQL uses the simple protocol on one checked-out session.
+    // Preparing each one-off query costs another round trip on a cold connection.
     let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
-    let tables = sqlx::query("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_schema, table_name LIMIT 1001")
-        .fetch_all(&mut *connection).await.map_err(|e| e.to_string())?;
+    let tables = (&mut *connection).fetch_all("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_schema, table_name LIMIT 1001")
+        .await.map_err(|e| e.to_string())?;
     if tables.len() > 1000 {
         return Err("Schema contains more than 1,000 tables. Narrow the database permissions before inspection.".into());
     }
@@ -155,10 +160,14 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
             foreign_keys: Vec::new(),
         });
     }
+    if result.is_empty() {
+        return Ok(result);
+    }
     // Fetch columns and keys for the whole database at once, not per table: remote
     // servers with hundreds of tables otherwise exceed the timeout on round trips alone.
-    let primary = sqlx::query(
-        r#"
+    let primary = (&mut *connection)
+        .fetch_all(
+            r#"
         SELECT source_ns.nspname AS table_schema, source.relname AS table_name,
             att.attname AS column_name
         FROM pg_catalog.pg_constraint con
@@ -168,10 +177,9 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
         JOIN pg_catalog.pg_attribute att ON att.attrelid=source.oid AND att.attnum=pk.attnum
         WHERE con.contype='p' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
     "#,
-    )
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(|e| e.to_string())?;
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     let decode_key = |row: &PgRow| -> Result<(String, String, String), sqlx::Error> {
         Ok((
             row.try_get("table_schema")?,
@@ -183,17 +191,17 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
     for row in &primary {
         primary_keys.insert(decode_key(row).map_err(|e| e.to_string())?);
     }
-    let columns = sqlx::query(
-        r#"
+    let columns = (&mut *connection)
+        .fetch_all(
+            r#"
         SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable
         FROM information_schema.columns c
         WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
         ORDER BY c.table_schema, c.table_name, c.ordinal_position
     "#,
-    )
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(|e| e.to_string())?;
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     let decode_column = |row: &PgRow| -> Result<((String, String), SchemaColumn), sqlx::Error> {
         let namespace: String = row.try_get("table_schema")?;
         let table: String = row.try_get("table_name")?;
@@ -216,8 +224,9 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
             result[position].columns.push(column);
         }
     }
-    let keys = sqlx::query(
-        r#"
+    let keys = (&mut *connection)
+        .fetch_all(
+            r#"
         SELECT source_ns.nspname AS table_schema, source.relname AS table_name,
             src.attname AS column_name, target.relname AS referenced_table,
             target_ns.nspname AS referenced_schema, dst.attname AS referenced_column
@@ -233,10 +242,9 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
         WHERE con.contype='f' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
         ORDER BY source_ns.nspname, source.relname, con.conname, a.pos
     "#,
-    )
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(|e| e.to_string())?;
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     let decode_foreign = |row: &PgRow| -> Result<((String, String), ForeignKey), sqlx::Error> {
         let namespace: String = row.try_get("table_schema")?;
         let table: String = row.try_get("table_name")?;

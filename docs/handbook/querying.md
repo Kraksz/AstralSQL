@@ -44,6 +44,21 @@ SELECT 1 AS connected;
 Choose Run query, or Ctrl+Enter (Cmd+Enter on Mac). Selected SQL runs as a selection.
 Use separate query tabs and save useful queries in your library.
 
+## Find a previous query
+
+In the source build, open **Query history** to search the last 100 executions
+by SQL, connection name or error message. Combine **This connection** and
+**Failed only** to revisit a problem. **Clear filters** restores the list when
+nothing matches. Older entries without a connection appear as **Earlier session**.
+In **Saved queries**, search by name or SQL.
+
+Selecting a result opens the SQL in a new tab and keeps your current connection.
+Check the destination before choosing **Run query**. Use the × button to
+remove an individual entry from the local list.
+
+Ordinary reads skip the automatic schema reload. Use **Refresh schema** if
+another client or a function called from a query changes the tables.
+
 ## SQL files
 
 Use **Open SQL file** for a UTF-8 script up to 16 MiB. Choose **Open in editor**
