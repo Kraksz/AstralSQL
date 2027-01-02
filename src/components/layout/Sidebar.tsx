@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import {
   ArrowDownToLine,
   ChevronDown,
@@ -47,7 +48,7 @@ export function Sidebar({
   onConnection: (id: string) => void;
   onAdd: () => void;
   tables: TableInfo[];
-  onTable: (table: TableInfo) => void;
+  onTable: (table: TableInfo, column?: string) => void;
   search: string;
   onSearch: (text: string) => void;
   view: SidebarView;
@@ -62,6 +63,20 @@ export function Sidebar({
   onExportDatabase: () => void;
   onImportDatabase: () => void;
 }) {
+  const [scope, setScope] = useState("");
+  const schemas = useMemo(
+    () => [
+      ...new Set(
+        tables.map((t) => t.schema).filter((name): name is string => !!name),
+      ),
+    ],
+    [tables],
+  );
+  const schema = schemas.length > 1 && schemas.includes(scope) ? scope : "";
+  const visible = useMemo(
+    () => (schema ? tables.filter((t) => t.schema === schema) : tables),
+    [schema, tables],
+  );
   return (
     <aside className="sidebar">
       <div className="workspace-switch">
@@ -143,18 +158,37 @@ export function Sidebar({
       <div className="schema-search">
         <Search size={14} />
         <input
-          aria-label="Filter tables"
-          placeholder="Find a table…"
+          type="search"
+          aria-label="Find tables or columns"
+          aria-keyshortcuts="/"
+          placeholder="Find table or column…"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
         />
         <kbd>/</kbd>
       </div>
       <div className="schema-heading">
-        <ChevronDown size={13} />
         <FolderCode size={14} />
-        <span>{tables[0]?.schema || "main"}</span>
-        <small>{tables.length} tables</small>
+        {schemas.length > 1 ? (
+          <select
+            className="schema-scope"
+            aria-label="Filter by schema"
+            value={schema}
+            onChange={(e) => setScope(e.target.value)}
+          >
+            <option value="">All schemas</option>
+            {schemas.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="schema-scope">{schemas[0] || "main"}</span>
+        )}
+        <small>
+          {visible.length} {visible.length === 1 ? "table" : "tables"}
+        </small>
         <div className="schema-heading-actions">
           {canDump && (
             <>
@@ -178,8 +212,12 @@ export function Sidebar({
             <button
               className="is-danger"
               onClick={onDropAll}
-              disabled={!tables.length}
-              title="Drop all tables"
+              disabled={!tables.length || !!schema || !!search.trim()}
+              title={
+                schema || search.trim()
+                  ? "Clear the explorer filters to drop all tables"
+                  : "Drop all tables"
+              }
               aria-label="Drop all tables"
             >
               <Trash2 size={13} />
@@ -189,7 +227,8 @@ export function Sidebar({
       </div>
       <div className="schema-container">
         <SchemaTree
-          tables={tables}
+          tables={visible}
+          qualified={schemas.length > 1}
           filter={search}
           onSelect={onTable}
           onDrop={canDrop ? onDropTable : undefined}

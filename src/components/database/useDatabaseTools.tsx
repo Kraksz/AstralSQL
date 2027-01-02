@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import ConfirmDropDialog from "./ConfirmDropDialog";
 import DatabaseDumpDialog from "./DatabaseDumpDialog";
+import { tableLabel } from "../../lib/schemaExplorer";
 import { formatCell } from "../grid/exportUtils";
 import {
   cancelQuery,
@@ -101,6 +102,10 @@ export function useDatabaseTools({
           10_000,
           crypto.randomUUID(),
         );
+        if (listing.truncated)
+          throw new Error(
+            "The object list was truncated. Narrow database permissions before dropping tables.",
+          );
         const objects = parseObjects(listing).filter(
           (item) =>
             target === "all" ||
@@ -121,7 +126,7 @@ export function useDatabaseTools({
         onToast(
           target === "all"
             ? `Dropped ${objects.length} tables and views from ${source.database}.`
-            : `Dropped ${target.name}.`,
+            : `Dropped ${tableLabel(target, source.driver === "postgres")}.`,
         );
       },
       true,
@@ -172,7 +177,7 @@ export function useDatabaseTools({
     const { sql } = run;
     setRowDelete({
       statement,
-      summary: `${target.table.name} where ${target.keys
+      summary: `${tableLabel(target.table, source.driver === "postgres")} where ${target.keys
         .map((item) => `${item.column} = ${formatCell(row[item.index])}`)
         .join(" and ")}`,
       run: () =>
@@ -195,13 +200,19 @@ export function useDatabaseTools({
             };
             executed.current.set(next, { key, sql });
             onDeleted(next);
-            onToast(`Deleted the row from ${target.table.name}.`);
+            onToast(
+              `Deleted the row from ${tableLabel(target.table, source.driver === "postgres")}.`,
+            );
           },
           false,
         ),
     });
   }
 
+  const dropName =
+    drop && drop !== "all"
+      ? tableLabel(drop, connection?.driver === "postgres")
+      : connection?.database;
   const dialogs = (
     <>
       {drop && connection && (
@@ -209,14 +220,14 @@ export function useDatabaseTools({
           title={
             drop === "all"
               ? `Drop every table in ${connection.database}?`
-              : `Drop ${drop.name}?`
+              : `Drop ${dropName}?`
           }
           detail={
             drop === "all"
               ? `Deletes all tables and views in ${connection.name} / ${connection.database}, with all their rows. Export the database first if you might need it again.`
-              : `Deletes the table ${drop.name} and all its rows from ${connection.name} / ${connection.database}.`
+              : `Deletes the table ${dropName} and all its rows from ${connection.name} / ${connection.database}.`
           }
-          confirmText={drop === "all" ? connection.database : drop.name}
+          confirmText={dropName}
           actionLabel={drop === "all" ? "Drop all tables" : "Drop table"}
           onConfirm={() => dropNow(drop, connection)}
           onClose={() => setDrop(null)}

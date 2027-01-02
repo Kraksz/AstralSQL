@@ -44,6 +44,20 @@ SELECT 1 AS connected;
 Choose Run query, or Ctrl+Enter (Cmd+Enter on Mac). Selected SQL runs as a selection.
 Use separate query tabs and save useful queries in your library.
 
+## Preview a column
+
+In the source build, click **Find tables or columns** in the sidebar or press
+`/` when the cursor is outside a text field. Try `users.email` in the playground.
+Choose the **email** column to open and run a query for up to 100 values.
+Choose the table name for all columns. Your previous tabs and results stay open.
+
+With multiple PostgreSQL schemas, use **All schemas** to filter the explorer
+or search for a full path such as `reports.users.email`. This filter changes
+only what the sidebar shows. Generated queries include the schema name.
+For handwritten SQL, qualify the table when names repeat across schemas.
+The selected table in **Structure** follows the first top-level `FROM` target.
+If Astral SQL cannot identify a unique table, open one from the sidebar.
+
 ## Find a previous query
 
 In the source build, open **Query history** to search the last 100 executions

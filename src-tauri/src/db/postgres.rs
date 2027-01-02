@@ -163,111 +163,90 @@ pub async fn schema(pool: &PgPool) -> DbResult<Vec<TableSchema>> {
     if result.is_empty() {
         return Ok(result);
     }
-    // Fetch columns and keys for the whole database at once, not per table: remote
-    // servers with hundreds of tables otherwise exceed the timeout on round trips alone.
-    let primary = (&mut *connection)
-        .fetch_all(
-            r#"
-        SELECT source_ns.nspname AS table_schema, source.relname AS table_name,
-            att.attname AS column_name
-        FROM pg_catalog.pg_constraint con
-        JOIN pg_catalog.pg_class source ON source.oid=con.conrelid
-        JOIN pg_catalog.pg_namespace source_ns ON source_ns.oid=source.relnamespace
-        JOIN LATERAL unnest(con.conkey) AS pk(attnum) ON true
-        JOIN pg_catalog.pg_attribute att ON att.attrelid=source.oid AND att.attnum=pk.attnum
-        WHERE con.contype='p' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
-    "#,
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    let decode_key = |row: &PgRow| -> Result<(String, String, String), sqlx::Error> {
-        Ok((
-            row.try_get("table_schema")?,
-            row.try_get("table_name")?,
-            row.try_get("column_name")?,
-        ))
-    };
-    let mut primary_keys = std::collections::HashSet::with_capacity(primary.len());
-    for row in &primary {
-        primary_keys.insert(decode_key(row).map_err(|e| e.to_string())?);
+    // Only batch the static detail queries after the size check. The simple
+    // protocol returns all three result sets in order in one network exchange.
+    // Stream them so we don't retain a second full copy of the column catalog.
+    use futures_util::TryStreamExt;
+    let mut rows = (&mut *connection).fetch(CATALOG_DETAILS);
+    let mut primary_keys = std::collections::HashSet::new();
+    while let Some(row) = rows.try_next().await.map_err(|e| e.to_string())? {
+        apply_detail(&row, &index, &mut result, &mut primary_keys).map_err(|e| e.to_string())?;
     }
-    let columns = (&mut *connection)
-        .fetch_all(
-            r#"
-        SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable
-        FROM information_schema.columns c
-        WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
-        ORDER BY c.table_schema, c.table_name, c.ordinal_position
-    "#,
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    let decode_column = |row: &PgRow| -> Result<((String, String), SchemaColumn), sqlx::Error> {
-        let namespace: String = row.try_get("table_schema")?;
-        let table: String = row.try_get("table_name")?;
-        let name: String = row.try_get("column_name")?;
-        Ok((
-            (namespace, table),
-            SchemaColumn {
-                data_type: row.try_get("data_type")?,
-                nullable: row.try_get::<String, _>("is_nullable")? == "YES",
-                primary_key: false,
-                name,
-            },
-        ))
+    Ok(result)
+}
+
+const CATALOG_DETAILS: &str = r#"
+SELECT 'primary'::text AS entry_kind, source_ns.nspname AS table_schema, source.relname AS table_name,
+    att.attname AS column_name
+FROM pg_catalog.pg_constraint con
+JOIN pg_catalog.pg_class source ON source.oid=con.conrelid
+JOIN pg_catalog.pg_namespace source_ns ON source_ns.oid=source.relnamespace
+JOIN LATERAL unnest(con.conkey) AS pk(attnum) ON true
+JOIN pg_catalog.pg_attribute att ON att.attrelid=source.oid AND att.attnum=pk.attnum
+WHERE con.contype='p' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema');
+
+SELECT 'column'::text AS entry_kind, c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable
+FROM information_schema.columns c
+WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY c.table_schema, c.table_name, c.ordinal_position;
+
+SELECT 'foreign'::text AS entry_kind, source_ns.nspname AS table_schema, source.relname AS table_name,
+    src.attname AS column_name, target.relname AS referenced_table,
+    target_ns.nspname AS referenced_schema, dst.attname AS referenced_column
+FROM pg_catalog.pg_constraint con
+JOIN pg_catalog.pg_class source ON source.oid=con.conrelid
+JOIN pg_catalog.pg_namespace source_ns ON source_ns.oid=source.relnamespace
+JOIN pg_catalog.pg_class target ON target.oid=con.confrelid
+JOIN pg_catalog.pg_namespace target_ns ON target_ns.oid=target.relnamespace
+JOIN LATERAL unnest(con.conkey) WITH ORDINALITY a(attnum, pos) ON true
+JOIN LATERAL unnest(con.confkey) WITH ORDINALITY b(attnum, pos) ON a.pos=b.pos
+JOIN pg_catalog.pg_attribute src ON src.attrelid=source.oid AND src.attnum=a.attnum
+JOIN pg_catalog.pg_attribute dst ON dst.attrelid=target.oid AND dst.attnum=b.attnum
+WHERE con.contype='f' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY source_ns.nspname, source.relname, con.conname, a.pos;
+"#;
+
+fn apply_detail(
+    row: &PgRow,
+    index: &std::collections::HashMap<(String, String), usize>,
+    tables: &mut [TableSchema],
+    primary_keys: &mut std::collections::HashSet<(usize, String)>,
+) -> Result<(), sqlx::Error> {
+    let source = (row.try_get("table_schema")?, row.try_get("table_name")?);
+    // The catalog can change between the table listing and the details.
+    let Some(&position) = index.get(&source) else {
+        return Ok(());
     };
-    for row in &columns {
-        let (table, mut column) = decode_column(row).map_err(|e| e.to_string())?;
-        // A table created after the table listing is skipped until the next refresh.
-        if let Some(&position) = index.get(&table) {
-            column.primary_key = primary_keys.contains(&(table.0, table.1, column.name.clone()));
-            result[position].columns.push(column);
+    let name: String = row.try_get("column_name")?;
+    let table = &mut tables[position];
+    match row.try_get::<&str, _>("entry_kind")? {
+        "primary" => {
+            primary_keys.insert((position, name));
         }
-    }
-    let keys = (&mut *connection)
-        .fetch_all(
-            r#"
-        SELECT source_ns.nspname AS table_schema, source.relname AS table_name,
-            src.attname AS column_name, target.relname AS referenced_table,
-            target_ns.nspname AS referenced_schema, dst.attname AS referenced_column
-        FROM pg_catalog.pg_constraint con
-        JOIN pg_catalog.pg_class source ON source.oid=con.conrelid
-        JOIN pg_catalog.pg_namespace source_ns ON source_ns.oid=source.relnamespace
-        JOIN pg_catalog.pg_class target ON target.oid=con.confrelid
-        JOIN pg_catalog.pg_namespace target_ns ON target_ns.oid=target.relnamespace
-        JOIN LATERAL unnest(con.conkey) WITH ORDINALITY a(attnum, pos) ON true
-        JOIN LATERAL unnest(con.confkey) WITH ORDINALITY b(attnum, pos) ON a.pos=b.pos
-        JOIN pg_catalog.pg_attribute src ON src.attrelid=source.oid AND src.attnum=a.attnum
-        JOIN pg_catalog.pg_attribute dst ON dst.attrelid=target.oid AND dst.attnum=b.attnum
-        WHERE con.contype='f' AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
-        ORDER BY source_ns.nspname, source.relname, con.conname, a.pos
-    "#,
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    let decode_foreign = |row: &PgRow| -> Result<((String, String), ForeignKey), sqlx::Error> {
-        let namespace: String = row.try_get("table_schema")?;
-        let table: String = row.try_get("table_name")?;
-        let target_schema: String = row.try_get("referenced_schema")?;
-        let target: String = row.try_get("referenced_table")?;
-        Ok((
-            (namespace.clone(), table),
-            ForeignKey {
-                column: row.try_get("column_name")?,
-                referenced_table: if target_schema == namespace {
+        "column" => table.columns.push(SchemaColumn {
+            primary_key: primary_keys.remove(&(position, name.clone())),
+            name,
+            data_type: row.try_get("data_type")?,
+            nullable: row.try_get::<&str, _>("is_nullable")? == "YES",
+        }),
+        "foreign" => {
+            let target_schema: &str = row.try_get("referenced_schema")?;
+            let target: String = row.try_get("referenced_table")?;
+            table.foreign_keys.push(ForeignKey {
+                column: name,
+                referenced_table: if target_schema == source.0 {
                     target
                 } else {
                     format!("{target_schema}.{target}")
                 },
                 referenced_column: row.try_get("referenced_column")?,
-            },
-        ))
-    };
-    for row in &keys {
-        let (table, key) = decode_foreign(row).map_err(|e| e.to_string())?;
-        if let Some(&position) = index.get(&table) {
-            result[position].foreign_keys.push(key);
+            });
+        }
+        _ => {
+            return Err(sqlx::Error::Protocol(
+                "Unexpected PostgreSQL catalog entry.".into(),
+            ))
         }
     }
-    Ok(result)
+    Ok(())
 }

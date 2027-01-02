@@ -1,7 +1,9 @@
 import { ArrowRight, GitFork, KeyRound, Link2, Table2 } from "lucide-react";
+import { tableLabel, tableKey } from "../../lib/schemaExplorer";
 import type { TableInfo } from "../../lib/types";
 
 export function RelationshipViewer({ tables }: { tables: TableInfo[] }) {
+  const qualified = new Set(tables.map((t) => t.schema)).size > 1;
   const relations = tables.flatMap((table) =>
     table.foreignKeys.map((foreignKey) => ({ table, ...foreignKey })),
   );
@@ -21,12 +23,12 @@ export function RelationshipViewer({ tables }: { tables: TableInfo[] }) {
         {tables.map((table) => (
           <section
             className="relationship-table-card"
-            key={`${table.schema}.${table.name}`}
-            aria-label={`${table.name} table`}
+            key={tableKey(table)}
+            aria-label={`${tableLabel(table, qualified)} table`}
           >
             <h3>
               <Table2 size={15} />
-              {table.name}
+              {tableLabel(table, qualified)}
               <span>{table.columns.length} columns</span>
             </h3>
             <ul>
@@ -61,7 +63,8 @@ export function RelationshipViewer({ tables }: { tables: TableInfo[] }) {
             >
               <Link2 size={14} />
               <code>
-                {relation.table.name}.<strong>{relation.column}</strong>
+                {tableLabel(relation.table, qualified)}.
+                <strong>{relation.column}</strong>
               </code>
               <ArrowRight size={15} />
               <code>

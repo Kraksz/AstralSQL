@@ -53,6 +53,12 @@ import SqlImportDialog from "./components/editor/SqlImportDialog";
 import WorkspaceContextMenu from "./components/layout/WorkspaceContextMenu";
 import { useDatabaseTools } from "./components/database/useDatabaseTools";
 import { validateScriptText, MAX_SCRIPT_BYTES } from "./lib/sqlScript";
+import {
+  previewSql,
+  tableKey,
+  tableLabel,
+  inspectedTable,
+} from "./lib/schemaExplorer";
 import { playgroundExamples } from "./lib/playgroundExamples";
 import {
   initializeDemo,
@@ -212,13 +218,10 @@ export default function App() {
   }, [exportOpen]);
   const error = workspaceError || queryViews[contextKey]?.error || "";
   const connection = connections.find((c) => c.id === connectionId);
-  const selectedTable =
-    tables.find((t) =>
-      new RegExp(
-        `\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
-        "i",
-      ).test(current.sql),
-    ) || tables[0];
+  const selectedTable = useMemo(
+    () => inspectedTable(tables, current.sql, connection?.driver ?? "sqlite"),
+    [tables, current.sql, connection?.driver],
+  );
   const desktop = isDesktop;
   useEffect(() => persist("astral-tabs", tabs), [tabs]);
   useEffect(() => persist("astral-saved", saved), [saved]);
@@ -442,6 +445,7 @@ export default function App() {
   }
   async function loadConnection(id: string, knownSchema?: TableInfo[]) {
     const epoch = ++connectionEpoch.current;
+    if (connectionRef.current !== id) setTableSearch("");
     connectionRef.current = id;
     setConnectionId(id);
     setTables([]);
@@ -624,18 +628,17 @@ export default function App() {
       setError(error instanceof Error ? error.message : String(error));
     }
   }
-  function tableQuery(table: TableInfo) {
-    const q =
-      connection?.driver === "mysql" || connection?.driver === "mariadb"
-        ? "`"
-        : '"';
-    const quote = (name: string) => q + name.replaceAll(q, q + q) + q;
-    const name =
-      (table.schema && table.schema !== "main"
-        ? quote(table.schema) + "."
-        : "") + quote(table.name);
-    const sql = `SELECT *\nFROM ${name}\nLIMIT 100;`;
-    const tabId = newTab(sql, table.name);
+  function tableQuery(table: TableInfo, column?: string) {
+    if (busyRef.current || loading || !connection?.connected) {
+      setToast("Wait for a ready connection before opening a preview.");
+      return;
+    }
+    const sql = previewSql(connection.driver, table, column);
+    const label = tableLabel(table, connection.driver === "postgres");
+    const tabId = newTab(
+      sql,
+      column === undefined ? label : label + "." + column,
+    );
     void execute(sql, tabId);
   }
   function exportResult(type: "csv" | "json", data: QueryResult) {
@@ -669,6 +672,26 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key === "s") {
         e.preventDefault();
         saveQuery();
+      }
+      if (
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !(
+          e.target instanceof Element &&
+          e.target.closest("input,textarea,select,[contenteditable],dialog")
+        ) &&
+        !document.querySelector("dialog[open]")
+      ) {
+        const field = document.querySelector<HTMLInputElement>(
+          ".schema-search input",
+        );
+        if (field?.getClientRects().length) {
+          e.preventDefault();
+          field.focus();
+          field.select();
+        }
       }
       if (e.key === "Escape") {
         setPalette(null);
@@ -779,8 +802,8 @@ export default function App() {
       : []),
     ...examples,
     ...tables.map((t) => ({
-      id: `table-${t.name}`,
-      label: `Open ${t.name}`,
+      id: "table-" + tableKey(t),
+      label: "Open " + tableLabel(t, connection?.driver === "postgres"),
       detail: `Table · ${t.columns.length} columns`,
       run: () => tableQuery(t),
     })),
@@ -824,6 +847,7 @@ export default function App() {
       />
       <div className="app-body">
         <Sidebar
+          key={connectionId}
           connections={connections}
           activeConnection={connectionId}
           onConnection={(id) => void selectConnection(id)}
@@ -964,7 +988,8 @@ export default function App() {
                     </select>
                     <span className="toolbar-divider" />
                     <span className="schema-name">
-                      {selectedTable?.schema || "main"}
+                      {selectedTable?.schema ||
+                        (connection?.driver === "sqlite" ? "main" : "—")}
                     </span>
                     <ChevronDown size={12} />
                   </div>
@@ -1232,9 +1257,19 @@ export default function App() {
                   ) : (
                     <div className="structure-list">
                       <div className="structure-head">
-                        <h3>{selectedTable?.name || "Select a table"}</h3>
+                        <h3>
+                          {selectedTable
+                            ? tableLabel(
+                                selectedTable,
+                                connection?.driver === "postgres",
+                              )
+                            : "Select a table"}
+                        </h3>
                         <span>
-                          {selectedTable?.columns.length || 0} columns
+                          {selectedTable?.columns.length || 0}{" "}
+                          {selectedTable?.columns.length === 1
+                            ? "column"
+                            : "columns"}
                         </span>
                       </div>
                       {selectedTable?.columns.map((c) => (
@@ -1293,7 +1328,10 @@ export default function App() {
                       {result?.rows.length === 1 ? "row" : "rows"}
                     </span>
                     <span className="muted-separator">·</span>
-                    <span>{result?.columns.length || 0} columns</span>
+                    <span>
+                      {result?.columns.length || 0}{" "}
+                      {result?.columns.length === 1 ? "column" : "columns"}
+                    </span>
                   </div>
                 </div>
               </>
@@ -1326,7 +1364,8 @@ export default function App() {
           </div>
           <h2>{selectedTable?.name || "Your schema"}</h2>
           <p className="inspector-subtitle">
-            {selectedTable?.schema || "main"}
+            {selectedTable?.schema ||
+              (connection?.driver === "sqlite" ? "main" : "—")}
             <span>/</span>Table
           </p>
           <div className="inspector-stats">

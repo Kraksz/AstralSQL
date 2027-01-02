@@ -114,7 +114,8 @@ The Rust backend now keeps one pooled connection while it loads a schema. For a 
 
 ### New on main since v0.2.0
 
-- **Open a database sooner.** The Rust backend uses one socket for a successful login and makes fewer round trips to load the schema. In a [local benchmark](docs/connection-benchmarks.md) with simulated network delay, the median time to connect and load 200 tables fell from **411 to 321 ms** on PostgreSQL and **274 to 167 ms** on MariaDB. Most of the improvement came after login.
+- **Preview one column.** Press <kbd>/</kbd> outside the editor and search for `users.email` in the playground. Choose **email** to run a [100-row preview](docs/handbook/querying.md#preview-a-column) in a new tab. In a PostgreSQL database with multiple schemas, use **All schemas** to narrow the list.
+- **Open a database sooner.** The Rust backend uses one socket for a successful login. It now fetches PostgreSQL columns and keys in one exchange after checking the table count. In a [local benchmark](docs/connection-benchmarks.md) with simulated network delay, the median time to open a PostgreSQL database and load 200 tables fell from **318 to 254 ms** compared with PR #24.
 - **Find a failed query.** In [Query history](docs/handbook/querying.md#find-a-previous-query), select **This connection** and **Failed only**, then search for part of the error. Open the SQL in a new tab to edit it before running it again.
 - **Repeat a read with less work.** Ordinary `SELECT` queries skip the schema reload. The browser also avoids saving another copy of the SQLite database after a simple read.
 
